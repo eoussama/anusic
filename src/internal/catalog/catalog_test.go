@@ -309,6 +309,7 @@ func TestBuildIndexesSongs(t *testing.T) {
 		{ID: 1, Title: animethemes.Title{Romaji: "Served"}, Resources: []animethemes.Resource{mal(1)}, Themes: withSong(5279, "OP", guren)},
 		{ID: 2, Title: animethemes.Title{Romaji: "Not on MyAnimeList"}, Themes: withSong(20, "OP", song("Hidden", "Someone"))},
 		{ID: 3, Title: animethemes.Title{Romaji: "Unknown type"}, Resources: []animethemes.Resource{mal(3)}, Themes: withSong(30, "XX", song("Odd", "Someone"))},
+		{ID: 4, Title: animethemes.Title{Romaji: "No entries"}, Resources: []animethemes.Resource{mal(4)}, Themes: []animethemes.Theme{{ID: 40, Type: "OP", Song: &animethemes.Song{ID: 40, Title: animethemes.SongTitle{Romaji: "Unreleased"}}}}},
 	}, time.Time{})
 
 	s, ok := c.Song(5279)
@@ -318,7 +319,7 @@ func TestBuildIndexesSongs(t *testing.T) {
 	}
 
 	// Only songs of served themes can be looked up.
-	for _, id := range []int{20, 30, 404} {
+	for _, id := range []int{20, 30, 40, 404} {
 		if _, ok := c.Song(id); ok {
 			t.Errorf("Song(%d) found a song", id)
 		}

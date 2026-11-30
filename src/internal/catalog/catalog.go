@@ -94,9 +94,10 @@ func Build(src []animethemes.Anime, syncedAt time.Time) *Catalog {
 			c.link(e, s)
 		}
 
-		// Index the songs of the themes served, to look up their lyrics.
+		// Index the songs of the themes served, one per entry, to look up
+		// their lyrics.
 		for _, t := range a.Themes {
-			if _, served := themeTypes[t.Type]; !served || t.Song == nil || t.Song.ID <= 0 {
+			if _, served := themeTypes[t.Type]; !served || len(t.Entries) == 0 || t.Song == nil || t.Song.ID <= 0 {
 				continue
 			}
 			if _, ok := c.songs[t.Song.ID]; !ok {
