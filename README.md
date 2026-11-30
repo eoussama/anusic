@@ -16,6 +16,8 @@ The catalog comes from [AnimeThemes](https://animethemes.moe), the community-mai
 
 ## API
 
+The full API reference, with an interactive console, is published at **[ouss.es/anusic](https://ouss.es/anusic/)**. It is generated from the [OpenAPI spec](docs/openapi.json) on every change.
+
 Every response is wrapped in the same envelope:
 
 ```json
