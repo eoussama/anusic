@@ -35,7 +35,7 @@ type Config struct {
 	// UpstreamURL is the AnimeThemes GraphQL endpoint.
 	UpstreamURL string
 
-	// UserAgent identifies Anusic to AnimeThemes.
+	// UserAgent identifies Anusic to AnimeThemes and LRCLIB.
 	UserAgent string
 }
 

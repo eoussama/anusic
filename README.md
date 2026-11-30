@@ -45,7 +45,7 @@ Errors carry a name and a description instead of data:
 | `GET /api/openapi.json` | The OpenAPI 3.1 document of the API. |
 | `GET /healthz` | Health check, with the size, age, and staleness of the catalog. |
 
-Until the first sync completes, anime routes answer with `503 CatalogNotReady`.
+Until the first sync completes, the anime, franchise, and lyrics routes answer with `503 CatalogNotReady`.
 
 ### Health
 
@@ -171,10 +171,10 @@ Anusic reads its configuration from environment variables, or from a `.env` file
 | --- | --- | --- |
 | `PORT` | `8000` | Port the API listens on. |
 | `ANUSIC_DATA_DIR` | `data` | Directory where the synced catalog is persisted. |
-| `ANUSIC_SYNC_INTERVAL` | `24h` | How often the catalog is refreshed. `0` only syncs when nothing is persisted yet. |
+| `ANUSIC_SYNC_INTERVAL` | `24h` | How often the catalog is refreshed. `0` only syncs when nothing is persisted yet, or once after an upgrade that fetches more data. |
 | `ANUSIC_STALE_AFTER` | Twice the sync interval | Age after which `/healthz` reports the catalog as stale. Must be longer than the sync interval. `0` disables it. |
 | `ANUSIC_UPSTREAM_URL` | `https://rs.animethemes.moe/graphql` | AnimeThemes GraphQL endpoint. |
-| `ANUSIC_USER_AGENT` | `anusic/<version> (+https://github.com/eoussama/anusic)` | User agent sent to AnimeThemes. |
+| `ANUSIC_USER_AGENT` | `anusic/<version> (+https://github.com/eoussama/anusic)` | User agent sent to AnimeThemes and LRCLIB. |
 
 A full sync takes about a minute and a half. It is paced to stay under the AnimeThemes rate limit of 90 requests per minute, and a failed sync keeps the current catalog and retries 15 minutes later.
 
