@@ -42,6 +42,7 @@ const syncQuery = `query Sync($first: Int!, $after: String) {
         id type sequence slug
         group { name slug }
         song {
+          id
           title { romaji native }
           staff { role as alias artist { name { main native } slug } }
         }

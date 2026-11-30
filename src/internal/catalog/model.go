@@ -72,6 +72,7 @@ type Theme struct {
 	IsNSFW      bool     `json:"isNSFW" doc:"Whether the theme is not safe for work."`
 	HasSpoilers bool     `json:"hasSpoilers" doc:"Whether the theme contains spoilers."`
 	Artists     []string `json:"artists,omitempty" doc:"Performers of the song. Omitted when unknown. Added in 0.2.0." example:"The Seatbelts"`
+	SongID      int      `json:"songId,omitempty" doc:"AnimeThemes ID of the song, to get its lyrics from /api/v1/songs/{id}/lyrics. Omitted when the song is unknown. Added in 0.2.0." example:"5279"`
 	Sources     []Source `json:"sources,omitempty" doc:"Videos of the theme. Omitted when there are none."`
 }
 
@@ -85,6 +86,16 @@ type Source struct {
 	IsOver       bool     `json:"isOver" doc:"Whether the video plays over episode content."`
 	Tags         []string `json:"tags,omitempty" doc:"Traits of the video: NC for creditless, its source such as BD or DVD, Subbed, and Uncen." example:"NC,BD"`
 	Audio        string   `json:"audio,omitempty" doc:"Link to the audio-only version, hosted by AnimeThemes. Added in 0.2.0." format:"uri" example:"https://a.animethemes.moe/CowboyBebop-OP1.ogg"`
+}
+
+// Song is a song used by themes, with what is needed to find its lyrics.
+// It is not part of the v1 API itself.
+type Song struct {
+	ID      int
+	Title   string   // Romaji title.
+	Native  string   // Native title, if known.
+	Artists []string // Romaji names of the performers, in credit order.
+	Aliases []string // Native names of the performers, if known.
 }
 
 // Summary returns the anime without its themes, as listed by the v1 API.

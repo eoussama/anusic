@@ -84,6 +84,7 @@ type Group struct {
 
 // Song is the song used by a theme.
 type Song struct {
+	ID    int       `json:"id"`
 	Title SongTitle `json:"title"`
 	Staff []Staff   `json:"staff"`
 }

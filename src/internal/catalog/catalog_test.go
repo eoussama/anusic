@@ -6,6 +6,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/eoussama/anusic/src/internal/animethemes"
 )
 
 func names(anime []*Anime) []string {
@@ -269,6 +271,42 @@ func TestFilterFranchises(t *testing.T) {
 				t.Errorf("FilterFranchises(%q) = %q, want %q", tt.query, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestBuildIndexesSongs(t *testing.T) {
+	withSong := func(id int, typ string, s *animethemes.Song) []animethemes.Theme {
+		s.ID = id
+		return []animethemes.Theme{{ID: id, Type: typ, Song: s, Entries: []animethemes.Entry{themeEntry(1, "")}}}
+	}
+
+	guren := song("Guren no Yumiya", "Linked Horizon")
+	guren.Title.Native = "紅蓮の弓矢"
+	guren.Staff[0].Artist.Name.Native = "リンクト・ホライズン"
+
+	c := Build([]animethemes.Anime{
+		{ID: 1, Title: animethemes.Title{Romaji: "Served"}, Resources: []animethemes.Resource{mal(1)}, Themes: withSong(5279, "OP", guren)},
+		{ID: 2, Title: animethemes.Title{Romaji: "Not on MyAnimeList"}, Themes: withSong(20, "OP", song("Hidden", "Someone"))},
+		{ID: 3, Title: animethemes.Title{Romaji: "Unknown type"}, Resources: []animethemes.Resource{mal(3)}, Themes: withSong(30, "XX", song("Odd", "Someone"))},
+	}, time.Time{})
+
+	s, ok := c.Song(5279)
+	want := Song{ID: 5279, Title: "Guren no Yumiya", Native: "紅蓮の弓矢", Artists: []string{"Linked Horizon"}, Aliases: []string{"リンクト・ホライズン"}}
+	if !ok || !reflect.DeepEqual(s, want) {
+		t.Errorf("Song(5279) = %+v, %v, want %+v", s, ok, want)
+	}
+
+	// Only songs of served themes can be looked up.
+	for _, id := range []int{20, 30, 404} {
+		if _, ok := c.Song(id); ok {
+			t.Errorf("Song(%d) found a song", id)
+		}
+	}
+
+	// Themes point to their song.
+	a, _ := c.Get(1)
+	if id := a.Collections[0].Themes[0].SongID; id != 5279 {
+		t.Errorf("SongID = %d, want 5279", id)
 	}
 }
 

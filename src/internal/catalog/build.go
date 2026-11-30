@@ -155,6 +155,7 @@ func convertTheme(t *animethemes.Theme, e *animethemes.Entry, typ int) Theme {
 	if t.Song != nil {
 		theme.Name = cmp.Or(t.Song.Title.Romaji, t.Song.Title.Native)
 		theme.Artists = performers(t.Song.Staff)
+		theme.SongID = t.Song.ID
 	}
 
 	for _, v := range e.Videos.Nodes {
@@ -200,15 +201,36 @@ func convertVideo(v *animethemes.Video) Source {
 
 // performers returns the distinct names of the artists performing a song.
 func performers(staff []animethemes.Staff) []string {
+	return performerNames(staff, func(n animethemes.ArtistName) string { return n.Main })
+}
+
+// performerAliases returns the distinct native names of the artists
+// performing a song.
+func performerAliases(staff []animethemes.Staff) []string {
+	return performerNames(staff, func(n animethemes.ArtistName) string { return n.Native })
+}
+
+func performerNames(staff []animethemes.Staff, name func(animethemes.ArtistName) string) []string {
 	var names []string
 	for _, s := range staff {
-		name := strings.TrimSpace(s.Artist.Name.Main)
-		if s.Role != performanceRole || name == "" || slices.Contains(names, name) {
+		n := strings.TrimSpace(name(s.Artist.Name))
+		if s.Role != performanceRole || n == "" || slices.Contains(names, n) {
 			continue
 		}
-		names = append(names, name)
+		names = append(names, n)
 	}
 	return names
+}
+
+// convertSong keeps what is needed to find the lyrics of a song.
+func convertSong(s *animethemes.Song) *Song {
+	return &Song{
+		ID:      s.ID,
+		Title:   strings.TrimSpace(s.Title.Romaji),
+		Native:  strings.TrimSpace(s.Title.Native),
+		Artists: performers(s.Staff),
+		Aliases: performerAliases(s.Staff),
+	}
 }
 
 // cover returns the link of the largest available cover.

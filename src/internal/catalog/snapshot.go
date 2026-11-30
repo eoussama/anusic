@@ -13,8 +13,9 @@ import (
 
 // snapshotVersion is bumped whenever the snapshot format changes, so older
 // snapshots are discarded and a full sync fetches the missing data. Version 2
-// added series, which make up franchises.
-const snapshotVersion = 2
+// added series, which make up franchises, and version 3 song IDs, which key
+// lyrics.
+const snapshotVersion = 3
 
 // Snapshot is the raw AnimeThemes data persisted on disk, so the catalog
 // survives restarts and upstream outages.

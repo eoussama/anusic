@@ -17,6 +17,7 @@ type Catalog struct {
 	byID       map[int]*entry
 	franchises []*franchiseEntry
 	bySlug     map[string]*franchiseEntry
+	songs      map[int]*Song
 	syncedAt   time.Time
 	skipped    int
 }
@@ -53,6 +54,7 @@ func Build(src []animethemes.Anime, syncedAt time.Time) *Catalog {
 	c := &Catalog{
 		byID:     make(map[int]*entry, len(sorted)),
 		bySlug:   map[string]*franchiseEntry{},
+		songs:    map[int]*Song{},
 		syncedAt: syncedAt,
 	}
 
@@ -83,6 +85,16 @@ func Build(src []animethemes.Anime, syncedAt time.Time) *Catalog {
 		// Every part of a merged anime brings its own series.
 		for _, s := range a.Series.Nodes {
 			c.link(e, s)
+		}
+
+		// Index the songs of the themes served, to look up their lyrics.
+		for _, t := range a.Themes {
+			if _, served := themeTypes[t.Type]; !served || t.Song == nil || t.Song.ID <= 0 {
+				continue
+			}
+			if _, ok := c.songs[t.Song.ID]; !ok {
+				c.songs[t.Song.ID] = convertSong(t.Song)
+			}
 		}
 	}
 
@@ -215,6 +227,16 @@ func (c *Catalog) Filter(name, years string) []*Anime {
 		matches = append(matches, e.anime)
 	}
 	return matches
+}
+
+// Song returns the song with the given AnimeThemes ID, if a theme of the
+// catalog uses it.
+func (c *Catalog) Song(id int) (Song, bool) {
+	s, ok := c.songs[id]
+	if !ok {
+		return Song{}, false
+	}
+	return *s, true
 }
 
 // FranchiseCount returns the number of franchises in the catalog.
