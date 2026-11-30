@@ -7,6 +7,7 @@
     <img src="https://img.shields.io/github/license/eoussama/anusic" alt="License" />
     <img src="https://img.shields.io/github/languages/code-size/eoussama/anusic" alt="Code size" />
     <img src="https://img.shields.io/github/actions/workflow/status/eoussama/anusic/ci.yml?branch=master&label=CI" alt="CI" />
+    <a href="https://hub.docker.com/r/eoussama/anusic-api"><img src="https://img.shields.io/docker/pulls/eoussama/anusic-api" alt="Docker pulls" /></a>
 </p>
 
 ## Description
@@ -215,7 +216,17 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for more.
 
 ## Deployment
 
-Anusic is a single static binary with no dependencies beyond the Go standard library. The [container image](infra/Containerfile) runs it on a minimal, non-root [distroless](https://github.com/GoogleContainerTools/distroless) base and persists the catalog in the `/data` volume. It builds and runs with Podman or Docker:
+Anusic is a single static binary with no dependencies beyond the Go standard library. The [container image](infra/Containerfile) runs it on a minimal, non-root [distroless](https://github.com/GoogleContainerTools/distroless) base and persists the catalog in the `/data` volume.
+
+The image is published on Docker Hub as [`eoussama/anusic-api`](https://hub.docker.com/r/eoussama/anusic-api), a name kept from 0.1.0. Run it with Docker, or with Podman using `docker.io/eoussama/anusic-api:latest`:
+
+```bash
+docker run -d --name anusic -p 8000:8000 -v anusic-data:/data --restart unless-stopped eoussama/anusic-api:latest
+```
+
+In production, pin a version tag such as `0.2.0` instead of `latest`. See the [tags](https://hub.docker.com/r/eoussama/anusic-api/tags) for the available versions.
+
+To build the image from source instead, use the [compose file](infra/compose.yaml):
 
 ```bash
 podman compose -f infra/compose.yaml up -d
