@@ -124,6 +124,41 @@ func TestFetchAllRetries(t *testing.T) {
 	}
 }
 
+func TestFetchAllPacesThePageAfterARetry(t *testing.T) {
+	var (
+		calls atomic.Int32
+		times [3]atomic.Int64 // When each request arrived, in nanoseconds.
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := calls.Add(1)
+		times[n-1].Store(time.Now().UnixNano())
+		switch n {
+		case 1:
+			w.WriteHeader(http.StatusServiceUnavailable)
+		case 2:
+			writePage(t, w, []int{1}, "cursor-1")
+		default:
+			writePage(t, w, []int{2}, "")
+		}
+	}))
+	defer srv.Close()
+
+	// The retry waits longer than the pacing interval.
+	c := newTestClient(srv.URL)
+	c.MinInterval = 50 * time.Millisecond
+	c.RetryBase = 200 * time.Millisecond
+
+	if _, err := c.FetchAll(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if calls.Load() != 3 {
+		t.Fatalf("calls = %d, want 3", calls.Load())
+	}
+	if gap := time.Duration(times[2].Load() - times[1].Load()); gap < c.MinInterval {
+		t.Errorf("the next page came %v after the retry, want at least %v", gap, c.MinInterval)
+	}
+}
+
 func TestFetchAllReportsClientErrors(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusForbidden)

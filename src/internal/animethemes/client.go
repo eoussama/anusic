@@ -143,11 +143,7 @@ func (c *Client) FetchAll(ctx context.Context) ([]Anime, error) {
 	)
 
 	for page := 1; ; page++ {
-		if err := pacer.Wait(ctx); err != nil {
-			return nil, err
-		}
-
-		res, err := c.fetchPage(ctx, after)
+		res, err := c.fetchPage(ctx, &pacer, after)
 		if err != nil {
 			return nil, fmt.Errorf("page %d: %w", page, err)
 		}
@@ -167,8 +163,9 @@ func (c *Client) FetchAll(ctx context.Context) ([]Anime, error) {
 }
 
 // fetchPage requests a single page, retrying on rate limiting and transient
-// failures.
-func (c *Client) fetchPage(ctx context.Context, after string) (*response, error) {
+// failures. Every attempt goes through the pacer, so the page after a retry
+// is not sent right after it.
+func (c *Client) fetchPage(ctx context.Context, pacer *pace.Pacer, after string) (*response, error) {
 	variables := map[string]any{"first": maxPageSize}
 	if after != "" {
 		variables["after"] = after
@@ -183,6 +180,10 @@ func (c *Client) fetchPage(ctx context.Context, after string) (*response, error)
 	backoff := c.retryBase()
 
 	for attempt := 1; ; attempt++ {
+		if err := pacer.Wait(ctx); err != nil {
+			return nil, err
+		}
+
 		res, wait, err := c.post(ctx, body)
 		if err == nil {
 			return res, nil
