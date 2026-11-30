@@ -1,0 +1,34 @@
+{
+	"name": "Anusic",
+	"image": "mcr.microsoft.com/devcontainers/go:2-1.27-trixie",
+	"features": {
+		"ghcr.io/devcontainers/features/docker-outside-of-docker:1": {}
+	},
+	"forwardPorts": [8000],
+	"portsAttributes": {
+		"8000": {
+			"label": "Anusic API",
+			"onAutoForward": "notify"
+		}
+	},
+	"postCreateCommand": "go install golang.org/x/vuln/cmd/govulncheck@latest && go mod download",
+	"customizations": {
+		"vscode": {
+			"extensions": [
+				"golang.go",
+				"github.vscode-github-actions",
+				"ms-azuretools.vscode-containers"
+			],
+			"settings": {
+				"go.toolsManagement.autoUpdate": true,
+				"go.testFlags": ["-count=1"],
+				"[go]": {
+					"editor.formatOnSave": true,
+					"editor.codeActionsOnSave": {
+						"source.organizeImports": "explicit"
+					}
+				}
+			}
+		}
+	}
+}
