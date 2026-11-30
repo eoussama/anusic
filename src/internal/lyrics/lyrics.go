@@ -27,8 +27,7 @@ const (
 	missTTL  = 7 * 24 * time.Hour
 )
 
-// lookupTimeout bounds a lookup, which may take a few paced requests. It runs
-// to the end even when its caller stops waiting, so its result is cached.
+// lookupTimeout bounds a lookup, which may take a few paced requests.
 const lookupTimeout = 30 * time.Second
 
 var (

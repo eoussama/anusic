@@ -15,7 +15,10 @@ import (
 	"github.com/eoussama/anusic/src/internal/catalog"
 )
 
-var gurenNoYumiya = catalog.Song{ID: 5279, Title: "Guren no Yumiya", Artists: []string{"Linked Horizon"}}
+var (
+	gurenNoYumiya = catalog.Song{ID: 5279, Title: "Guren no Yumiya", Artists: []string{"Linked Horizon"}}
+	gurenRecord   = record{ID: 1, TrackName: "Guren no Yumiya", ArtistName: "Linked Horizon", PlainLyrics: new("Lyrics")}
+)
 
 // fakeLRCLIB answers like LRCLIB, from the given functions.
 type fakeLRCLIB struct {
@@ -110,13 +113,25 @@ func TestFindSearchesWhenThereIsNoExactMatch(t *testing.T) {
 	}
 }
 
-func TestFindPrefersLyricsToAnInstrumentalVersion(t *testing.T) {
-	instrumental := record{ID: 1, TrackName: "Guren no Yumiya (Instrumental)", ArtistName: "Linked Horizon", Instrumental: true}
+func TestFindNeverServesAnInstrumentalVersion(t *testing.T) {
+	instrumental := record{ID: 2, TrackName: "Guren no Yumiya (Instrumental)", ArtistName: "Linked Horizon", Instrumental: true}
 	f := &fakeLRCLIB{
-		get: func(url.Values) (int, any) { return http.StatusOK, instrumental },
-		search: func(url.Values) (int, any) {
-			return http.StatusOK, []record{instrumental, {ID: 2, TrackName: "Guren no Yumiya", ArtistName: "Linked Horizon", PlainLyrics: new("Lyrics")}}
+		get:    func(url.Values) (int, any) { return http.StatusOK, instrumental },
+		search: func(url.Values) (int, any) { return http.StatusOK, []record{instrumental} },
+	}
+	s, _ := newService(t, f)
+
+	if l, err := s.Find(t.Context(), gurenNoYumiya); !errors.Is(err, ErrNotFound) {
+		t.Errorf("Find = %+v, %v, want ErrNotFound", l, err)
+	}
+}
+
+func TestFindPrefersLyricsToAnInstrumentalRecord(t *testing.T) {
+	f := &fakeLRCLIB{
+		get: func(url.Values) (int, any) {
+			return http.StatusOK, record{ID: 2, TrackName: "Guren no Yumiya", ArtistName: "Linked Horizon", Instrumental: true}
 		},
+		search: func(url.Values) (int, any) { return http.StatusOK, []record{gurenRecord} },
 	}
 	s, _ := newService(t, f)
 
@@ -125,7 +140,7 @@ func TestFindPrefersLyricsToAnInstrumentalVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	if l.Instrumental || l.Plain != "Lyrics" {
-		t.Errorf("lyrics = %+v, want the vocal version", l)
+		t.Errorf("lyrics = %+v, want the record with lyrics", l)
 	}
 }
 
@@ -221,7 +236,7 @@ func TestFindServesStaleLyricsWhenTheSourceFails(t *testing.T) {
 		if !healthy {
 			return http.StatusInternalServerError, nil
 		}
-		return http.StatusOK, record{ID: 1, TrackName: "Guren no Yumiya", ArtistName: "Linked Horizon", PlainLyrics: new("Lyrics")}
+		return http.StatusOK, gurenRecord
 	}}
 	s, clock := newService(t, f)
 
@@ -268,7 +283,7 @@ func TestFindFinishesLookupsItStopsWaitingFor(t *testing.T) {
 	f := &fakeLRCLIB{get: func(url.Values) (int, any) {
 		close(started)
 		<-release
-		return http.StatusOK, record{ID: 1, TrackName: "Guren no Yumiya", ArtistName: "Linked Horizon", PlainLyrics: new("Lyrics")}
+		return http.StatusOK, gurenRecord
 	}}
 	s, _ := newService(t, f)
 

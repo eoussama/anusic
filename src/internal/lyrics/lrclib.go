@@ -60,8 +60,7 @@ func (r *record) rank() int {
 // The song has a title, romaji or native, and at least one performer.
 //
 // Lyrics end the lookup. A record marking the song as instrumental does not,
-// since it may be an instrumental version sharing the song's title, as in
-// "Guren no Yumiya (Instrumental)": it is only kept if no lyrics turn up.
+// in case another record has lyrics: it is only kept if none does.
 func (s *Service) lookup(ctx context.Context, song catalog.Song) (*record, error) {
 	title := cmp.Or(song.Title, song.Native)
 	artist := song.Artists[0]

@@ -13,21 +13,28 @@ import (
 // song's romaji or native title, and its artist credits one of the song's
 // performers.
 
-// matches reports whether an LRCLIB record is the given song.
+// matches reports whether an LRCLIB record is the given song. A record marking
+// the song as instrumental must carry the song's title without anything added,
+// since "Guren no Yumiya (Instrumental)" is a version of a song that has
+// lyrics.
 func matches(song catalog.Song, r *record) bool {
-	return titleMatches(song, r.TrackName) && artistMatches(song, r.ArtistName)
+	track := normalizeTitle(r.TrackName)
+	if r.rank() == rankInstrumental {
+		track = squash(r.TrackName)
+	}
+	return titleMatches(song, track) && artistMatches(song, r.ArtistName)
 }
 
-// titleMatches compares titles regardless of case, punctuation, and bracketed
-// parts such as "(TV Size)", so "Suiren (Understanding Love)" matches
-// "Suiren", but "Go! Go! Drinkers" does not match "GO!!!".
+// titleMatches reports whether a normalized track title is the song's title,
+// compared regardless of case, punctuation, and bracketed parts such as "(TV
+// Size)", so "Suiren (Understanding Love)" matches "Suiren", but "Go! Go!
+// Drinkers" does not match "GO!!!".
 func titleMatches(song catalog.Song, track string) bool {
-	t := normalizeTitle(track)
-	if t == "" {
+	if track == "" {
 		return false
 	}
 	for _, title := range []string{song.Title, song.Native} {
-		if n := normalizeTitle(title); n != "" && n == t {
+		if n := normalizeTitle(title); n != "" && n == track {
 			return true
 		}
 	}
@@ -58,12 +65,18 @@ func artistMatches(song catalog.Song, artist string) bool {
 	return false
 }
 
-// normalizeTitle lowercases a title and keeps only its letters and digits,
-// dropping bracketed parts unless the whole title is bracketed.
+// normalizeTitle squashes a title, dropping bracketed parts unless the whole
+// title is bracketed.
 func normalizeTitle(s string) string {
-	if stripped := strings.Join(words(stripBrackets(s)), ""); stripped != "" {
+	s = foldWidth(s)
+	if stripped := squash(stripBrackets(s)); stripped != "" {
 		return stripped
 	}
+	return squash(s)
+}
+
+// squash lowercases a string and keeps only its letters and digits.
+func squash(s string) string {
 	return strings.Join(words(s), "")
 }
 
@@ -75,11 +88,11 @@ func words(s string) []string {
 	})
 }
 
-// stripBrackets removes bracketed parts, such as "(TV Size)", "~Sono Saki
-// e~", or the "〜" wave dashes of Japanese subtitles. A bracket that is never
-// closed is kept, so "Ai~shiteru" stays whole.
+// stripBrackets removes bracketed parts, such as "(TV Size)" or "~Sono Saki
+// e~", from a string folded by foldWidth. A bracket that is never closed is
+// kept, so "Ai~shiteru" stays whole.
 func stripBrackets(s string) string {
-	pairs := map[rune]rune{'(': ')', '[': ']', '（': '）', '【': '】', '~': '~', '～': '～', '〜': '〜'}
+	pairs := map[rune]rune{'(': ')', '[': ']', '【': '】', '~': '~'}
 
 	var (
 		b       strings.Builder
@@ -109,16 +122,20 @@ func stripBrackets(s string) string {
 }
 
 // foldWidth turns full-width ASCII characters, common in Japanese titles, into
-// their regular form.
+// their regular form. The "〜" wave dash that sets off Japanese subtitles
+// becomes a tilde.
 func foldWidth(s string) string {
 	return strings.Map(func(r rune) rune {
-		if r >= '！' && r <= '～' {
+		switch {
+		case r >= '！' && r <= '～':
 			return r - '！' + '!'
-		}
-		if r == '　' {
+		case r == '　':
 			return ' '
+		case r == '〜':
+			return '~'
+		default:
+			return r
 		}
-		return r
 	}, s)
 }
 
