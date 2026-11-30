@@ -1,56 +1,120 @@
+// Command anusic serves an API of anime opening and ending themes, synced
+// from AnimeThemes (https://animethemes.moe).
 package main
 
 import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"strconv"
+	"syscall"
+	"time"
 
-	"github.com/eoussama/anusic-api/src/shared/enums"
-	hdlr "github.com/eoussama/anusic-api/src/shared/handlers"
-	"github.com/eoussama/anusic-api/src/shared/middlewares"
-	"github.com/eoussama/anusic-api/src/shared/scraper"
-	"github.com/eoussama/anusic-api/src/shared/utils"
-	v1 "github.com/eoussama/anusic-api/src/v1"
-
-	"github.com/gorilla/handlers"
-	"github.com/gorilla/mux"
+	"github.com/eoussama/anusic/src/internal/animethemes"
+	"github.com/eoussama/anusic/src/internal/api"
+	"github.com/eoussama/anusic/src/internal/catalog"
+	"github.com/eoussama/anusic/src/internal/config"
 )
 
+// version is set at build time with -ldflags "-X main.version=...".
+var version = "dev"
+
+const repository = "https://github.com/eoussama/anusic"
+
 func main() {
+	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
 
-	// Loading environment variables
-	utils.LoadEnvVars()
+	if err := run(logger); err != nil {
+		logger.Error("anusic stopped", "error", err)
+		os.Exit(1)
+	}
+}
 
-	// Checking if force scraping is enabled
-	forceParse, _ := strconv.ParseBool(os.Getenv("FORCE_SCRAP"))
-
-	// Loading cache data if available
-	if !utils.LoadCache() || forceParse {
-
-		// Scraping if no data cached
-		scraper.Scrap()
-
-		// Saving the data
-		utils.SaveCache(utils.Cache)
+func run(logger *slog.Logger) error {
+	if err := config.LoadDotEnv(".env"); err != nil {
+		return fmt.Errorf("loading .env: %w", err)
 	}
 
-	// Creating routers
-	router := mux.NewRouter()
-	apiRouter := router.PathPrefix("/api").Subrouter()
+	cfg, err := config.Load(os.Getenv, config.Config{
+		Port:         8000,
+		DataDir:      "data",
+		SyncInterval: 24 * time.Hour,
+		StaleAfter:   48 * time.Hour,
+		UpstreamURL:  animethemes.DefaultEndpoint,
+		UserAgent:    "anusic/" + version + " (+" + repository + ")",
+	})
+	if err != nil {
+		return err
+	}
 
-	// Invoking the content type middleware
-	apiRouter.Use(middlewares.ContentType)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 
-	apiRouter.HandleFunc("/", hdlr.IndexHandler).Methods("GET")
-	apiRouter.HandleFunc("", hdlr.IndexHandler).Methods("GET")
+	store := &catalog.Store{}
+	syncer := &catalog.Syncer{
+		Fetcher: &animethemes.Client{
+			Endpoint:  cfg.UpstreamURL,
+			UserAgent: cfg.UserAgent,
+			Logger:    logger,
+		},
+		Store:    store,
+		Path:     cfg.SnapshotPath(),
+		Source:   cfg.UpstreamURL,
+		Interval: cfg.SyncInterval,
+		Logger:   logger,
+	}
 
-	// Initializing the v1 API
-	v1.Init(apiRouter)
+	syncDone := make(chan struct{})
+	go func() {
+		defer close(syncDone)
+		syncer.Run(ctx)
+	}()
 
-	// CORS
-	corsObj := handlers.AllowedOrigins([]string{"*"})
+	server := &http.Server{
+		Addr: net.JoinHostPort("", strconv.Itoa(cfg.Port)),
+		Handler: api.NewHandler(store, api.Options{
+			Info: api.Info{
+				Name:       "Anusic",
+				Author:     "eoussama",
+				Repository: repository,
+				Release:    version,
+			},
+			StaleAfter: cfg.StaleAfter,
+			Logger:     logger,
+		}),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+	}
 
-	// Starting
-	utils.Log("Starting...", enums.LogInfo)
-	http.ListenAndServe(":"+os.Getenv("PORT"), handlers.CORS(corsObj)(router))
+	serveErr := make(chan error, 1)
+	go func() {
+		logger.Info("listening", "addr", server.Addr, "version", version)
+		serveErr <- server.ListenAndServe()
+	}()
+
+	select {
+	case err := <-serveErr:
+		stop()
+		<-syncDone
+		return err
+	case <-ctx.Done():
+	}
+
+	logger.Info("shutting down")
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	err = server.Shutdown(shutdownCtx)
+	<-syncDone
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return err
 }

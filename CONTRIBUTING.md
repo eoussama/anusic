@@ -1,37 +1,74 @@
-# How to contribute
+# Contributing to Anusic
 
-Welcome to the Anusic API repository, we're glad that you're offering your contributions.
+Thank you for your interest in contributing to **Anusic**! We appreciate your help in making the project better.
 
-Issues first, PRs later. That's our motto here unless it's for fixing silly typos, we love documenting the process in which this API evolves.
+Before you start contributing, please take a moment to review this guide, which outlines the process for contributing and the community guidelines we follow.
 
-## Testing
+## Code of Conduct
 
-More testing is always good, dare we say, more appreciated.
+We have a [Code of Conduct](CODE_OF_CONDUCT.md) that we expect all contributors to adhere to. Please read it and make sure you understand and follow it in all your interactions within our project.
 
-## Submitting changes
+## Getting Started
 
-Please amend your commit messages with a clear list of what you've done.
-When you send a pull request, we will love you forever if you include RSpec examples.
-We can always use more test coverage.
-Please follow our coding conventions (below) and make sure all of your commits are atomic (one feature per commit).
+- If you are new to our project, please review our [README](README.md) for an overview of the project and how to get started.
 
-Always write a clear log message for your commits. One-line messages are fine for small changes, but bigger changes should look like this:
+- Check our [Issues](https://github.com/eoussama/anusic/issues) to find tasks that need assistance or to report any bugs or feature requests.
 
-    $ git commit -m "A brief summary of the commit
-    > 
-    > A paragraph describing what changed and its impact."
+- Anusic serves data from [AnimeThemes](https://animethemes.moe). Missing or wrong themes should be reported to AnimeThemes, not here.
 
-## Coding conventions
+- For security vulnerabilities, do **not** open an issue. Follow the [Security Policy](SECURITY.md) instead.
 
-Start reading our code and you'll get the hang of it. We optimize for readability:
+## Development Environment
 
-  * We indent using 1 tab (2 spaces)
-  * Always prettify your code
-  * Local functions and variables should be camelCased
-  * Exported functions and variables should be PascalCased
-  * Don't be shy to add comments, on top of structs, functions, variable declarations...
-  * Code readability over complexity, it's okay to deliver semantic code over clever or hacky snippets.
-  * This is open-source software. Consider the people who will read your code, and make it look nice for them.
+1. Install [Go](https://go.dev/dl/) 1.27.4 or later. That is the only requirement.
 
-Thanks,
-EOussama.
+   If you would rather not install Go, use the [dev container](.devcontainer/devcontainer.json) instead. Open the repository in VS Code with the [Dev Containers](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-containers) extension and run **Dev Containers: Reopen in Container**, using Podman or Docker. With Podman, first set `"dev.containers.dockerPath": "podman"` in your VS Code user settings. You can also open the repository in [GitHub Codespaces](https://github.com/features/codespaces), without installing anything.
+
+2. Start the API, which syncs the catalog from AnimeThemes on its first run:
+
+   ```bash
+   go run ./src
+   ```
+
+3. Before opening a pull request, run the same checks as CI:
+
+   ```bash
+   gofmt -l .
+   go vet ./...
+   go test ./...
+   go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+   ```
+
+## How to Contribute
+
+1. Fork the repository to your GitHub account.
+
+2. Create a new branch for your contribution:
+
+   ```bash
+   git checkout -b feat/your-feature-name
+   ```
+
+3. Make your changes, keeping each commit focused on a single concern.
+
+4. Commit your changes with a clear, descriptive message:
+
+   ```bash
+   git commit -m "feat: add your feature"
+   ```
+
+5. Push the branch to your fork:
+
+   ```bash
+   git push origin feat/your-feature-name
+   ```
+
+6. Open a pull request against the `master` branch and fill out the pull request template.
+
+## Pull Request Guidelines
+
+- Link the issue your pull request addresses, if any.
+- Keep pull requests small and focused; split unrelated changes into separate pull requests.
+- Keep the v1 API backward compatible: add fields, but do not rename or remove them.
+- Update the documentation when your change affects behavior or usage.
+- Be responsive to review feedback.

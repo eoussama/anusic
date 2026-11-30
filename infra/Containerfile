@@ -1,0 +1,35 @@
+# Builds with Podman (`podman build -f infra/Containerfile .`) or Docker
+# (`docker build -f infra/Containerfile .`). Images are fully qualified so
+# Podman never has to resolve short names, and use floating patch tags so a
+# rebuild picks up security fixes.
+
+# Build a static binary.
+FROM docker.io/library/golang:1.27-trixie AS build
+
+WORKDIR /src
+
+# The module has no dependencies. If it ever gains some, copy go.sum here too
+# and run `go mod download` before copying the sources.
+COPY go.mod ./
+COPY src ./src
+
+ARG VERSION=dev
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /out/anusic ./src \
+	&& mkdir -p /out/data
+
+# Run it on a minimal, non-root image that ships CA certificates.
+FROM gcr.io/distroless/static-debian13:nonroot
+
+COPY --from=build /out/anusic /anusic
+
+# 65532 is the nonroot user of distroless images.
+COPY --from=build --chown=65532:65532 /out/data /data
+
+ENV PORT=8000 \
+	ANUSIC_DATA_DIR=/data
+
+EXPOSE 8000
+VOLUME ["/data"]
+
+USER 65532:65532
+ENTRYPOINT ["/anusic"]

@@ -1,19 +1,31 @@
-# Environment files
-config/.env
+# Env
+.env*
+!.env.example
 
-# Binaries for programs and plugins
-*.exe
-*.exe~
-*.dll
-*.so
-*.dylib
-*.log 
+# Dependencies
+node_modules/
 
-# Test binary, built with `go test -c`
+# Build output
+dist/
+build/
+bin/
+
+# Synced catalog
+data/
+
+# Go test and coverage output
 *.test
-
-# Output of the go coverage tool, specifically when used with LiteIDE
 *.out
+coverage.*
 
-# Dependency directories (remove the comment below to include it)
-vendor/
+# Logs
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Editors
+.idea/
+.vscode/
+*.swp

@@ -1,0 +1,165 @@
+package catalog
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"sync/atomic"
+	"time"
+
+	"github.com/eoussama/anusic/src/internal/animethemes"
+)
+
+// retryDelay is how long the syncer waits after a failed sync.
+const retryDelay = 15 * time.Minute
+
+// Fetcher fetches the whole AnimeThemes catalog.
+type Fetcher interface {
+	FetchAll(ctx context.Context) ([]animethemes.Anime, error)
+}
+
+// Store holds the current catalog and swaps it atomically on every sync.
+type Store struct {
+	current atomic.Pointer[Catalog]
+}
+
+// Catalog returns the current catalog, or nil if none is loaded yet.
+func (s *Store) Catalog() *Catalog {
+	return s.current.Load()
+}
+
+// Set replaces the current catalog.
+func (s *Store) Set(c *Catalog) {
+	s.current.Store(c)
+}
+
+// Syncer keeps the catalog in sync with AnimeThemes and persists every
+// successful sync to disk.
+type Syncer struct {
+	Fetcher  Fetcher
+	Store    *Store
+	Path     string        // Where the snapshot is persisted.
+	Source   string        // Recorded in the snapshot, for reference.
+	Interval time.Duration // Zero disables periodic syncs.
+	Logger   *slog.Logger
+}
+
+// Restore loads the snapshot from disk, if any, and returns its age. It
+// reports false when there is no usable snapshot.
+func (s *Syncer) Restore() (time.Duration, bool) {
+	snap, err := LoadSnapshot(s.Path)
+	if errors.Is(err, fs.ErrNotExist) {
+		s.Logger.Info("no snapshot found, a full sync is needed", "path", s.Path)
+		return 0, false
+	}
+	if err != nil {
+		s.Logger.Warn("ignoring unreadable snapshot", "path", s.Path, "error", err)
+		return 0, false
+	}
+
+	c := Build(snap.Anime, snap.SyncedAt)
+	s.Store.Set(c)
+	s.Logger.Info("catalog restored from snapshot", "anime", c.Len(), "syncedAt", snap.SyncedAt)
+	return time.Since(snap.SyncedAt), true
+}
+
+// Run restores the snapshot, then syncs whenever the data gets older than the
+// interval, until ctx is done.
+func (s *Syncer) Run(ctx context.Context) {
+	age, restored := s.Restore()
+
+	next := time.Duration(0)
+	if restored {
+		if s.Interval <= 0 {
+			return
+		}
+		next = max(s.Interval-age, 0)
+	}
+
+	for {
+		if err := sleep(ctx, next); err != nil {
+			return
+		}
+
+		err := s.Sync(ctx)
+		switch {
+		case ctx.Err() != nil:
+			return
+		case err != nil:
+			next = retryDelay
+			if s.Interval > 0 {
+				next = min(next, s.Interval)
+			}
+			s.Logger.Error("sync failed, keeping the current catalog", "error", err, "retryIn", next.String())
+		case s.Interval <= 0:
+			return
+		default:
+			next = s.Interval
+		}
+	}
+}
+
+// Sync fetches the whole catalog, swaps it in, and persists it.
+func (s *Syncer) Sync(ctx context.Context) error {
+	start := time.Now()
+	s.Logger.Info("sync started")
+
+	anime, err := s.Fetcher.FetchAll(ctx)
+	if err != nil {
+		return err
+	}
+
+	// Guard against a broken upstream wiping out a healthy catalog.
+	if current := s.Store.Catalog(); current != nil && len(anime) < current.Len()/2 {
+		return fmt.Errorf("upstream returned %d anime, less than half of the current %d; refusing to replace the catalog", len(anime), current.Len())
+	}
+
+	if n := truncatedVideos(anime); n > 0 {
+		s.Logger.Warn("some theme entries have more videos than fetched", "entries", n)
+	}
+
+	syncedAt := time.Now().UTC()
+	c := Build(anime, syncedAt)
+	s.Store.Set(c)
+
+	if err := SaveSnapshot(s.Path, &Snapshot{SyncedAt: syncedAt, Source: s.Source, Anime: anime}); err != nil {
+		s.Logger.Error("could not persist the snapshot", "path", s.Path, "error", err)
+	}
+
+	s.Logger.Info("sync finished", "anime", c.Len(), "skipped", c.Skipped(), "took", time.Since(start).Round(time.Millisecond).String())
+	return nil
+}
+
+// truncatedVideos counts entries whose videos did not fit in a single page.
+func truncatedVideos(anime []animethemes.Anime) int {
+	n := 0
+	for _, a := range anime {
+		for _, t := range a.Themes {
+			for _, e := range t.Entries {
+				if e.Videos.PageInfo.HasNextPage {
+					n++
+				}
+			}
+		}
+	}
+	return n
+}
+
+// sleep waits for d or until ctx is done.
+func sleep(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		return ctx.Err()
+	}
+
+	t := time.NewTimer(d)
+	defer t.Stop()
+
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
