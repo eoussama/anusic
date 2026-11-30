@@ -43,7 +43,7 @@ var (
 type Lyrics struct {
 	SongID       int          `json:"songId" doc:"AnimeThemes ID of the song." example:"5279"`
 	Instrumental bool         `json:"instrumental" doc:"Whether the song has no lyrics."`
-	Plain        string       `json:"plain,omitempty" doc:"Lyrics as plain text. Omitted for instrumental songs."`
+	Plain        string       `json:"plain,omitempty" doc:"Lyrics as plain text. Omitted for instrumental songs, and when only timed lyrics are available."`
 	Synced       string       `json:"synced,omitempty" doc:"Lyrics timed line by line in the LRC format, each line starting with its time such as [00:12.34]. Omitted when unavailable."`
 	Source       LyricsSource `json:"source" doc:"Where the lyrics come from. They remain the property of their authors."`
 }
