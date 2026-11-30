@@ -1,0 +1,7 @@
+# Read by Docker, and by Podman when there is no .containerignore.
+# Only the module and the sources are needed to build the image.
+*
+!go.mod
+!go.sum
+!src/
+src/**/*_test.go

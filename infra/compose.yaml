@@ -1,0 +1,21 @@
+# Runs with `podman compose` or `docker compose`:
+#   podman compose -f infra/compose.yaml up -d
+services:
+  anusic:
+    build:
+      context: ..
+      dockerfile: infra/Containerfile
+      args:
+        VERSION: ${VERSION:-dev}
+    image: localhost/anusic:${VERSION:-dev}
+    container_name: anusic
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8000}:8000"
+    environment:
+      ANUSIC_SYNC_INTERVAL: ${ANUSIC_SYNC_INTERVAL:-24h}
+    volumes:
+      - anusic-data:/data
+
+volumes:
+  anusic-data:
