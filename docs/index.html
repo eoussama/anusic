@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Anusic API</title>
+    <meta name="description" content="API reference of Anusic, an API for anime opening and ending themes." />
+  </head>
+  <body>
+    <div id="app"></div>
+
+    <!--
+      Scalar is pinned to an exact version with an integrity hash, so a
+      compromised release can never run on this page. To upgrade, see the
+      "API reference" section of CONTRIBUTING.md.
+    -->
+    <script
+      src="https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.78.1/dist/browser/standalone.js"
+      integrity="sha384-HVpqul+lojb2wwVK554SYr5rD2XqgJZqkYKGl4MyZarBSg+rHR9F0x1LVgzgj7JZ"
+      crossorigin="anonymous"
+    ></script>
+    <script>
+      Scalar.createApiReference('#app', {
+        url: './openapi.json',
+      })
+    </script>
+  </body>
+</html>
