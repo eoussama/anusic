@@ -139,6 +139,27 @@ func TestBuildMergesAnimeSharingAnID(t *testing.T) {
 	}
 }
 
+func TestBuildMergesTheSameWayInAnyOrder(t *testing.T) {
+	// One anime is also listed under the MyAnimeList ID of another. That ID
+	// stays the other anime's, whichever comes first upstream.
+	for _, ids := range [][2]int{{10, 20}, {20, 10}} {
+		c := Build([]animethemes.Anime{
+			{ID: ids[0], Title: animethemes.Title{Romaji: "Both"}, Resources: []animethemes.Resource{mal(100), mal(200)}},
+			{ID: ids[1], Title: animethemes.Title{Romaji: "Second"}, Resources: []animethemes.Resource{mal(200)}},
+		}, time.Time{})
+
+		if c.Len() != 2 {
+			t.Errorf("upstream IDs %v: Len = %d, want 2", ids, c.Len())
+		}
+		if a, ok := c.Get(200); !ok || a.Name != "Second" {
+			t.Errorf("upstream IDs %v: Get(200) = %+v, want Second", ids, a)
+		}
+		if a, ok := c.Get(100); !ok || a.Name != "Both" {
+			t.Errorf("upstream IDs %v: Get(100) = %+v, want Both", ids, a)
+		}
+	}
+}
+
 func TestFilter(t *testing.T) {
 	c := Build(fixture(), time.Time{})
 

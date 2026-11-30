@@ -58,6 +58,15 @@ func Build(src []animethemes.Anime, syncedAt time.Time) *Catalog {
 		syncedAt: syncedAt,
 	}
 
+	// Other MyAnimeList IDs of an anime are only mapped once every anime is
+	// keyed, so an ID that is another anime's own never captures it, whatever
+	// the order of the two.
+	type alias struct {
+		id    int
+		entry *entry
+	}
+	var aliases []alias
+
 	for i := range sorted {
 		a := &sorted[i]
 
@@ -77,9 +86,7 @@ func Build(src []animethemes.Anime, syncedAt time.Time) *Catalog {
 		}
 
 		for _, id := range ids[1:] {
-			if _, ok := c.byID[id]; !ok {
-				c.byID[id] = e
-			}
+			aliases = append(aliases, alias{id, e})
 		}
 
 		// Every part of a merged anime brings its own series.
@@ -95,6 +102,12 @@ func Build(src []animethemes.Anime, syncedAt time.Time) *Catalog {
 			if _, ok := c.songs[t.Song.ID]; !ok {
 				c.songs[t.Song.ID] = convertSong(t.Song)
 			}
+		}
+	}
+
+	for _, a := range aliases {
+		if _, ok := c.byID[a.id]; !ok {
+			c.byID[a.id] = a.entry
 		}
 	}
 
