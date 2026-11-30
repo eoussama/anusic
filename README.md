@@ -1,3 +1,4 @@
+<p align="center"><img src="docs/logo.svg" alt="Anusic logo" width="120" /></p>
 <h1 align="center">Anusic</h1>
 <p align="center">An API for anime opening and ending themes.</p>
 

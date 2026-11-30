@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>Anusic</title>
+  <!-- An A drawn as the bars of an audio equalizer. -->
+  <defs>
+    <linearGradient id="anusic-gradient" x1="84" y1="64" x2="428" y2="448" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FF4F8B"/>
+      <stop offset="1" stop-color="#8A5CFF"/>
+    </linearGradient>
+    <!-- The outline of the A, which cuts the tops of the bars. -->
+    <clipPath id="anusic-outline">
+      <path d="M256 64 L428 448 L84 448 Z"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#anusic-outline)" fill="url(#anusic-gradient)">
+    <!-- The legs. -->
+    <rect x="80" y="40" width="40" height="408" rx="20"/>
+    <rect x="132" y="40" width="40" height="408" rx="20"/>
+    <rect x="340" y="40" width="40" height="408" rx="20"/>
+    <rect x="392" y="40" width="40" height="408" rx="20"/>
+    <!-- The middle, which stops above the legs and leaves a gap for the counter. -->
+    <rect x="184" y="40" width="40" height="336" rx="20"/>
+    <rect x="236" y="40" width="40" height="176" rx="20"/>
+    <rect x="236" y="280" width="40" height="96" rx="20"/>
+    <rect x="288" y="40" width="40" height="336" rx="20"/>
+  </g>
+</svg>
