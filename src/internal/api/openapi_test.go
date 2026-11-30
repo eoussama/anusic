@@ -123,6 +123,9 @@ func TestOpenAPIDescribesEveryResponse(t *testing.T) {
 		request{"/api/v1/anime", "/api/v1/anime?name=titan&year=2013", false},
 		request{"/api/v1/franchises/{slug}", "/api/v1/franchises/unknown", false},
 		request{"/api/v1/franchises", "/api/v1/franchises?name=titan", false},
+		request{"/api/v1/songs/{id}/lyrics", "/api/v1/songs/578/lyrics", false},
+		request{"/api/v1/songs/{id}/lyrics", "/api/v1/songs/999999/lyrics", false},
+		request{"/api/v1/songs/{id}/lyrics", "/api/v1/songs/5281/lyrics", false},
 	)
 
 	for name, store := range map[string]*catalog.Store{"ready": testStore(), "not ready": {}} {

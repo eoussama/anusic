@@ -2,7 +2,9 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -10,6 +12,7 @@ import (
 	"time"
 
 	"github.com/eoussama/anusic/src/internal/catalog"
+	"github.com/eoussama/anusic/src/internal/lyrics"
 )
 
 // Info describes the running service. It is also the data of GET /api.
@@ -39,7 +42,7 @@ type Health struct {
 
 // Error describes why a request failed.
 type Error struct {
-	Name        string `json:"name" doc:"Machine-readable error name." enum:"AnimeNotFound,FranchiseNotFound,CatalogNotReady,RouteNotFound,InternalError"`
+	Name        string `json:"name" doc:"Machine-readable error name." enum:"AnimeNotFound,FranchiseNotFound,SongNotFound,LyricsNotFound,LyricsSourceUnavailable,CatalogNotReady,RouteNotFound,InternalError"`
 	Description string `json:"description" doc:"Human-readable explanation."`
 }
 
@@ -60,15 +63,29 @@ type Options struct {
 	// as stale. Zero disables the check.
 	StaleAfter time.Duration
 
+	// Lyrics finds the lyrics of songs.
+	Lyrics LyricsFinder
+
 	// Logger receives request logs.
 	Logger *slog.Logger
 }
+
+// LyricsFinder finds the lyrics of songs. It returns lyrics.ErrNotFound when
+// a song has none.
+type LyricsFinder interface {
+	Find(ctx context.Context, song catalog.Song) (*lyrics.Lyrics, error)
+}
+
+// lyricsTimeout bounds a lyrics lookup, including the wait for other lookups,
+// well within the server's write timeout.
+const lyricsTimeout = 20 * time.Second
 
 // Server serves the API from the current catalog.
 type Server struct {
 	store      *catalog.Store
 	info       Info
 	staleAfter time.Duration
+	lyrics     LyricsFinder
 	spec       []byte
 	logger     *slog.Logger
 }
@@ -87,7 +104,7 @@ func NewHandler(store *catalog.Store, opts Options) http.Handler {
 		panic(fmt.Sprintf("api: generating the OpenAPI document: %v", err))
 	}
 
-	s := &Server{store: store, info: opts.Info, staleAfter: opts.StaleAfter, spec: spec, logger: logger}
+	s := &Server{store: store, info: opts.Info, staleAfter: opts.StaleAfter, lyrics: opts.Lyrics, spec: spec, logger: logger}
 
 	mux := http.NewServeMux()
 	for _, r := range s.routes() {
@@ -163,6 +180,21 @@ func (s *Server) routes() []route {
 			responses: []response{
 				ok[catalog.Franchise]("The franchise and its anime."),
 				failure(http.StatusNotFound, "No franchise has this slug."),
+				notReady,
+			},
+		}},
+		{"/api/v1/songs/{id}/lyrics", s.v1Lyrics, operation{
+			id:          "getLyrics",
+			tag:         tagLyrics,
+			summary:     "Get the lyrics of a song",
+			description: "Returns the lyrics of a song, by the songId of its themes. Lyrics come from LRCLIB, a free and open lyrics database, and only songs whose title and performer match exactly are served. They are fetched on the first request, which can take a few seconds, then cached. Songs without a performer credit are never looked up, so lyrics are available for roughly a quarter of songs, mostly the popular ones. Lyrics remain the property of their authors.",
+			params: []param{
+				{"id", "path", "AnimeThemes ID of the song, given as songId on themes.", 5279},
+			},
+			responses: []response{
+				ok[lyrics.Lyrics]("The lyrics of the song."),
+				failure(http.StatusNotFound, "No theme uses a song with this ID (SongNotFound), or LRCLIB has no lyrics for it (LyricsNotFound)."),
+				failure(http.StatusBadGateway, "LRCLIB could not be reached. Try again after the delay given by Retry-After."),
 				notReady,
 			},
 		}},
@@ -330,6 +362,49 @@ func (s *Server) v1Franchise(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.ok(w, franchise)
+}
+
+func (s *Server) v1Lyrics(w http.ResponseWriter, r *http.Request) {
+	raw := r.PathValue("id")
+	id, err := strconv.Atoi(raw)
+	if err != nil || id <= 0 {
+		s.fail(w, http.StatusNotFound, "SongNotFound", "ID "+strconv.Quote(raw)+" does not match any song")
+		return
+	}
+
+	c, ok := s.catalog(w)
+	if !ok {
+		return
+	}
+
+	// Only songs of the catalog are looked up, so a request can never make
+	// Anusic query LRCLIB for arbitrary input.
+	song, found := c.Song(id)
+	if !found {
+		s.fail(w, http.StatusNotFound, "SongNotFound", "ID "+strconv.Itoa(id)+" does not match any song")
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), lyricsTimeout)
+	defer cancel()
+
+	l, err := s.findLyrics(ctx, song)
+	switch {
+	case errors.Is(err, lyrics.ErrNotFound):
+		s.fail(w, http.StatusNotFound, "LyricsNotFound", "No lyrics were found for song "+strconv.Itoa(id))
+	case err != nil:
+		w.Header().Set("Retry-After", "60")
+		s.fail(w, http.StatusBadGateway, "LyricsSourceUnavailable", "The lyrics source could not be reached, try again in a minute")
+	default:
+		s.ok(w, l)
+	}
+}
+
+func (s *Server) findLyrics(ctx context.Context, song catalog.Song) (*lyrics.Lyrics, error) {
+	if s.lyrics == nil {
+		return nil, lyrics.ErrUnavailable
+	}
+	return s.lyrics.Find(ctx, song)
 }
 
 func (s *Server) notFound(w http.ResponseWriter, r *http.Request) {

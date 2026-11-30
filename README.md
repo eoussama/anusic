@@ -41,6 +41,7 @@ Errors carry a name and a description instead of data:
 | `GET /api/v1/franchises` | All franchises, without their anime. |
 | `GET /api/v1/franchises?name=titan` | Franchises whose name, or the name of one of their anime, contains all the given words, in order. |
 | `GET /api/v1/franchises/:slug` | A franchise and its anime, such as `/api/v1/franchises/gundam`. |
+| `GET /api/v1/songs/:id/lyrics` | The lyrics of a song, by the `songId` of its themes. |
 | `GET /api/openapi.json` | The OpenAPI 3.1 document of the API. |
 | `GET /healthz` | Health check, with the size, age, and staleness of the catalog. |
 
@@ -106,7 +107,8 @@ The status code stays `200` either way, since a stale catalog is still served. T
 - `type` is `0` for openings, `1` for endings, and `2` for insert songs.
 - `collections` group themes by release, such as an English version. Themes of the original release are in the `Original Japanese Version` collection.
 - `franchises` lists the slugs of the franchises the anime belongs to, if any.
-- `slug`, `season`, `format`, `cover`, `franchises`, `artists`, and `audio` were added in 0.2.0. Every other field is unchanged from 0.1.0.
+- `songId` identifies the song of a theme, to get its [lyrics](#lyrics).
+- `slug`, `season`, `format`, `cover`, `franchises`, `artists`, `songId`, and `audio` were added in 0.2.0. Every other field is unchanged from 0.1.0.
 - Anime are identified by their MyAnimeList ID. When AnimeThemes splits a MyAnimeList entry in several parts, they are merged into one anime. The handful of anime that are not on MyAnimeList are left out.
 
 ### Franchises
@@ -136,6 +138,30 @@ Franchises, such as Gundam or Fate, group related anime. They come from AnimeThe
 
 - `anime` lists the anime of the franchise, from the oldest to the newest, in the same form as `GET /api/v1/anime`. Only the first of the 14 is shown above. The list of franchises omits it.
 - Searching with `name` also matches the names of a franchise's anime, so `?name=attack on titan` finds `shingeki_no_kyojin`. Searching for a crossover anime, such as Isekai Quartet, returns every franchise it belongs to.
+
+### Lyrics
+
+`GET /api/v1/songs/:id/lyrics` returns the lyrics of a song, using the `songId` given by its themes:
+
+```json
+{
+  "songId": 5279,
+  "instrumental": false,
+  "plain": "...",
+  "synced": "[00:00.45] ...",
+  "source": {
+    "name": "LRCLIB",
+    "url": "https://lrclib.net/api/get/1038130",
+    "track": "Guren no Yumiya",
+    "artist": "Linked Horizon"
+  }
+}
+```
+
+- `plain` holds the lyrics as text, and `synced` the same lyrics timed line by line in the [LRC format](https://en.wikipedia.org/wiki/LRC_(file_format)), when available.
+- Lyrics come from [LRCLIB](https://lrclib.net), a free and open lyrics database. They are only served when the title and a performer match the song exactly, since wrong lyrics are worse than none, so songs without a performer credit on AnimeThemes, about a third of them, are never looked up. Together with LRCLIB's own gaps, that means lyrics for roughly a quarter of songs, mostly the popular ones, so expect `404 LyricsNotFound` often.
+- Lyrics are fetched the first time a song is requested, which can take a few seconds, then cached under `data/lyrics/`. Found lyrics are refreshed every 90 days, and misses are retried after a week, as LRCLIB keeps growing. If LRCLIB is unreachable, the API answers `502 LyricsSourceUnavailable`, or serves cached lyrics when it has them.
+- Lyrics remain the property of their respective authors.
 
 ## Configuration
 
@@ -207,6 +233,8 @@ Version 0.2.0 is a rewrite on top of AnimeThemes, the project that took over the
 ## Acknowledgments
 
 The theme catalog, videos, and audio are provided by [AnimeThemes](https://animethemes.moe) and subject to its [terms of service](https://animethemes.moe/about/terms-of-service).
+
+Lyrics are provided by [LRCLIB](https://lrclib.net), and remain the property of their respective authors.
 
 ## License
 

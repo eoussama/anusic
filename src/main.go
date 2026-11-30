@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"syscall"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/eoussama/anusic/src/internal/api"
 	"github.com/eoussama/anusic/src/internal/catalog"
 	"github.com/eoussama/anusic/src/internal/config"
+	"github.com/eoussama/anusic/src/internal/lyrics"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -85,6 +87,7 @@ func run(logger *slog.Logger) error {
 				Release:    version,
 			},
 			StaleAfter: cfg.StaleAfter,
+			Lyrics:     lyrics.NewService(filepath.Join(cfg.DataDir, "lyrics"), cfg.UserAgent, logger),
 			Logger:     logger,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,

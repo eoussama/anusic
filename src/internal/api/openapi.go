@@ -82,6 +82,7 @@ func OpenAPI(opts SpecOptions) ([]byte, error) {
 		member{"tags", []any{
 			object{{"name", tagAnime}, {"description", "Anime and their themes."}},
 			object{{"name", tagFranchises}, {"description", "Franchises, such as Gundam or Fate, and their anime."}},
+			object{{"name", tagLyrics}, {"description", "Lyrics of the songs used by themes, from LRCLIB."}},
 			object{{"name", tagService}, {"description", "Information about the running service."}},
 		}},
 		member{"paths", paths},
@@ -98,6 +99,7 @@ const repository = "https://github.com/eoussama/anusic"
 const (
 	tagAnime      = "Anime"
 	tagFranchises = "Franchises"
+	tagLyrics     = "Lyrics"
 	tagService    = "Service"
 )
 

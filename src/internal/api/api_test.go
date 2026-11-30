@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/eoussama/anusic/src/internal/animethemes"
 	"github.com/eoussama/anusic/src/internal/catalog"
+	"github.com/eoussama/anusic/src/internal/lyrics"
 )
 
 func intPtr(v int) *int { return &v }
@@ -29,7 +31,7 @@ func testStoreSyncedAt(syncedAt time.Time) *catalog.Store {
 			Series:    series("cowboy_bebop", "Cowboy Bebop"),
 			Themes: []animethemes.Theme{{
 				ID: 10, Type: "OP",
-				Song:    &animethemes.Song{Title: animethemes.SongTitle{Romaji: "Tank!"}},
+				Song:    testSong(578, "Tank!", "The Seatbelts"),
 				Entries: []animethemes.Entry{{Version: 1, Episodes: "1-25"}},
 			}},
 		},
@@ -38,9 +40,41 @@ func testStoreSyncedAt(syncedAt time.Time) *catalog.Store {
 			Title:     animethemes.Title{Romaji: "Shingeki no Kyojin", English: "Attack on Titan"},
 			Resources: []animethemes.Resource{{Site: "MAL", ExternalID: intPtr(16498)}},
 			Series:    series("shingeki_no_kyojin", "Shingeki no Kyojin"),
+			Themes: []animethemes.Theme{
+				{ID: 20, Type: "OP", Song: testSong(5279, "Guren no Yumiya", "Linked Horizon"), Entries: []animethemes.Entry{{Version: 1}}},
+				{ID: 21, Type: "ED", Song: testSong(5281, "Utsukushiki Zankoku na Sekai", "Youko Hikasa"), Entries: []animethemes.Entry{{Version: 1}}},
+			},
 		},
 	}, syncedAt))
 	return store
+}
+
+func testSong(id int, title, artist string) *animethemes.Song {
+	return &animethemes.Song{
+		ID:    id,
+		Title: animethemes.SongTitle{Romaji: title},
+		Staff: []animethemes.Staff{{Role: "Performance", Artist: animethemes.Artist{Name: animethemes.ArtistName{Main: artist}}}},
+	}
+}
+
+// fakeLyrics has lyrics for Guren no Yumiya (5279), none for Tank! (578),
+// and cannot reach its source for Utsukushiki Zankoku na Sekai (5281).
+type fakeLyrics struct{}
+
+func (fakeLyrics) Find(_ context.Context, song catalog.Song) (*lyrics.Lyrics, error) {
+	switch song.ID {
+	case 5279:
+		return &lyrics.Lyrics{
+			SongID: 5279,
+			Plain:  "Lyrics",
+			Synced: "[00:01.00] Lyrics",
+			Source: lyrics.LyricsSource{Name: "LRCLIB", URL: "https://lrclib.net/api/get/1038130", Track: song.Title, Artist: song.Artists[0]},
+		}, nil
+	case 5281:
+		return nil, lyrics.ErrUnavailable
+	default:
+		return nil, lyrics.ErrNotFound
+	}
 }
 
 func series(slug, name string) animethemes.SeriesConnection {
@@ -74,7 +108,8 @@ func get(t *testing.T, h http.Handler, target string) (*httptest.ResponseRecorde
 
 func newHandler(store *catalog.Store) http.Handler {
 	return NewHandler(store, Options{
-		Info: Info{Name: "Anusic", Author: "eoussama", Repository: "https://github.com/eoussama/anusic", Release: "test"},
+		Info:   Info{Name: "Anusic", Author: "eoussama", Repository: "https://github.com/eoussama/anusic", Release: "test"},
+		Lyrics: fakeLyrics{},
 	})
 }
 
@@ -219,6 +254,52 @@ func TestFranchise(t *testing.T) {
 	}
 	if fmt.Sprint(anime.Franchises) != "[shingeki_no_kyojin]" {
 		t.Errorf("franchises = %q, want [shingeki_no_kyojin]", anime.Franchises)
+	}
+}
+
+func TestLyrics(t *testing.T) {
+	h := newHandler(testStore())
+
+	for _, target := range []string{"/api/v1/songs/5279/lyrics", "/api/v1/songs/5279/lyrics/"} {
+		rec, res := get(t, h, target)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d", target, rec.Code)
+		}
+
+		var l lyrics.Lyrics
+		if err := json.Unmarshal(res.Data, &l); err != nil {
+			t.Fatal(err)
+		}
+		if l.SongID != 5279 || l.Synced == "" || l.Source.Name != "LRCLIB" {
+			t.Errorf("GET %s = %+v", target, l)
+		}
+	}
+
+	// Themes give the ID of their song.
+	_, res := get(t, h, "/api/v1/anime/16498")
+	var anime catalog.Anime
+	if err := json.Unmarshal(res.Data, &anime); err != nil {
+		t.Fatal(err)
+	}
+	if id := anime.Collections[0].Themes[0].SongID; id != 5279 {
+		t.Errorf("songId = %d, want 5279", id)
+	}
+
+	tests := []struct {
+		target string
+		status int
+		name   string
+	}{
+		{"/api/v1/songs/578/lyrics", http.StatusNotFound, "LyricsNotFound"},
+		{"/api/v1/songs/999999/lyrics", http.StatusNotFound, "SongNotFound"},
+		{"/api/v1/songs/abc/lyrics", http.StatusNotFound, "SongNotFound"},
+		{"/api/v1/songs/5281/lyrics", http.StatusBadGateway, "LyricsSourceUnavailable"},
+	}
+	for _, tt := range tests {
+		rec, res := get(t, h, tt.target)
+		if rec.Code != tt.status || res.Error == nil || res.Error.Name != tt.name {
+			t.Errorf("GET %s = %d %+v, want %d %s", tt.target, rec.Code, res.Error, tt.status, tt.name)
+		}
 	}
 }
 
