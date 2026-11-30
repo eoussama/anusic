@@ -38,6 +38,19 @@ jobs:
       - name: Check for vulnerabilities
         run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 
+  spec:
+    name: API reference
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+
+      - name: Lint the OpenAPI spec
+        run: npx --yes @redocly/cli@2.78.0 lint docs/openapi.json
+
   image:
     name: Image
     runs-on: ubuntu-latest
