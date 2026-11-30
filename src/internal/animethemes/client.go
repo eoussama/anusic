@@ -2,7 +2,10 @@ package animethemes
 
 import (
 	"bytes"
+	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/eoussama/anusic/src/internal/pace"
 )
 
 // DefaultEndpoint is the documented AnimeThemes GraphQL endpoint.
@@ -61,6 +66,14 @@ const syncQuery = `query Sync($first: Int!, $after: String) {
   }
 }`
 
+// QueryHash identifies the shape of the data FetchAll returns. It changes
+// whenever the sync query does, so data fetched by an older query, which may
+// lack fields, can be recognized and refreshed.
+var QueryHash = func() string {
+	sum := sha256.Sum256([]byte(syncQuery))
+	return hex.EncodeToString(sum[:8])
+}()
+
 // Client fetches the AnimeThemes catalog while respecting the API's rate
 // limit of 90 requests per minute.
 type Client struct {
@@ -69,12 +82,6 @@ type Client struct {
 
 	// UserAgent identifies the client, as required by the API.
 	UserAgent string
-
-	// HTTP is the underlying HTTP client. Defaults to a client with a timeout.
-	HTTP *http.Client
-
-	// PageSize is the number of anime per request, capped at 100.
-	PageSize int
 
 	// MinInterval is the minimum delay between two requests. A page of the
 	// sync query costs about 1.6 of the 90 requests allowed per minute, so
@@ -132,16 +139,13 @@ func (c *Client) FetchAll(ctx context.Context) ([]Anime, error) {
 	var (
 		all   []Anime
 		after string
-		last  time.Time
+		pacer = pace.Pacer{Interval: c.minInterval()}
 	)
 
 	for page := 1; ; page++ {
-		if !last.IsZero() {
-			if err := sleep(ctx, c.minInterval()-time.Since(last)); err != nil {
-				return nil, err
-			}
+		if err := pacer.Wait(ctx); err != nil {
+			return nil, err
 		}
-		last = time.Now()
 
 		res, err := c.fetchPage(ctx, after)
 		if err != nil {
@@ -165,7 +169,7 @@ func (c *Client) FetchAll(ctx context.Context) ([]Anime, error) {
 // fetchPage requests a single page, retrying on rate limiting and transient
 // failures.
 func (c *Client) fetchPage(ctx context.Context, after string) (*response, error) {
-	variables := map[string]any{"first": c.pageSize()}
+	variables := map[string]any{"first": maxPageSize}
 	if after != "" {
 		variables["after"] = after
 	}
@@ -196,7 +200,7 @@ func (c *Client) fetchPage(ctx context.Context, after string) (*response, error)
 		}
 
 		c.logger().Warn("retrying request", "attempt", attempt, "wait", wait.String(), "error", err)
-		if err := sleep(ctx, wait); err != nil {
+		if err := pace.Sleep(ctx, wait); err != nil {
 			return nil, err
 		}
 	}
@@ -213,17 +217,15 @@ func (c *Client) post(ctx context.Context, body []byte) (*response, time.Duratio
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", c.UserAgent)
 
-	resp, err := c.httpClient().Do(req)
+	resp, err := httpClient.Do(req)
 	if err != nil {
 		return nil, 0, err
 	}
 	defer resp.Body.Close()
 
 	switch {
-	case resp.StatusCode == http.StatusTooManyRequests:
-		return nil, retryAfter(resp.Header), fmt.Errorf("animethemes: rate limited (HTTP %d)", resp.StatusCode)
-	case resp.StatusCode >= 500:
-		return nil, retryAfter(resp.Header), fmt.Errorf("animethemes: server error (HTTP %d)", resp.StatusCode)
+	case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500:
+		return nil, retryAfter(resp.Header), fmt.Errorf("animethemes: retryable HTTP status %d", resp.StatusCode)
 	case resp.StatusCode != http.StatusOK:
 		return nil, 0, &StatusError{StatusCode: resp.StatusCode}
 	}
@@ -253,52 +255,15 @@ func retryAfter(h http.Header) time.Duration {
 	return time.Duration(seconds) * time.Second
 }
 
-// sleep waits for d or until ctx is done.
-func sleep(ctx context.Context, d time.Duration) error {
-	if d <= 0 {
-		return ctx.Err()
-	}
-
-	t := time.NewTimer(d)
-	defer t.Stop()
-
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-t.C:
-		return nil
-	}
-}
+// httpClient sends the requests of every client.
+var httpClient = &http.Client{Timeout: 60 * time.Second}
 
 func (c *Client) endpoint() string {
-	if c.Endpoint == "" {
-		return DefaultEndpoint
-	}
-	return c.Endpoint
-}
-
-func (c *Client) httpClient() *http.Client {
-	if c.HTTP == nil {
-		return &http.Client{Timeout: 60 * time.Second}
-	}
-	return c.HTTP
-}
-
-func (c *Client) pageSize() int {
-	if c.PageSize <= 0 || c.PageSize > maxPageSize {
-		return maxPageSize
-	}
-	return c.PageSize
+	return cmp.Or(c.Endpoint, DefaultEndpoint)
 }
 
 func (c *Client) minInterval() time.Duration {
-	if c.MinInterval < 0 {
-		return 0
-	}
-	if c.MinInterval == 0 {
-		return 1500 * time.Millisecond
-	}
-	return c.MinInterval
+	return cmp.Or(c.MinInterval, 1500*time.Millisecond)
 }
 
 func (c *Client) maxAttempts() int {

@@ -87,66 +87,45 @@ func TestFetchAllWalksEveryPage(t *testing.T) {
 	}
 }
 
-func TestFetchAllHonorsRateLimiting(t *testing.T) {
-	var calls atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if calls.Add(1) == 1 {
-			w.Header().Set("Retry-After", "0")
-			w.WriteHeader(http.StatusTooManyRequests)
-			return
-		}
-		writePage(t, w, []int{1}, "")
-	}))
-	defer srv.Close()
-
-	anime, err := newTestClient(srv.URL).FetchAll(t.Context())
-	if err != nil {
-		t.Fatal(err)
+// TestFetchAllRetries answers each request with the next status of a list,
+// then with a page, and checks how many attempts the client makes. The test
+// client makes at most 3 attempts.
+func TestFetchAllRetries(t *testing.T) {
+	tests := []struct {
+		name      string
+		statuses  []int
+		wantCalls int32
+		wantErr   bool
+	}{
+		{"rate limited", []int{http.StatusTooManyRequests}, 2, false},
+		{"server errors", []int{http.StatusServiceUnavailable, http.StatusServiceUnavailable}, 3, false},
+		{"too many failures", []int{http.StatusBadGateway, http.StatusBadGateway, http.StatusBadGateway}, 3, true},
+		{"client error", []int{http.StatusForbidden}, 1, true},
 	}
-	if len(anime) != 1 || calls.Load() != 2 {
-		t.Fatalf("got %d anime in %d calls, want 1 anime in 2 calls", len(anime), calls.Load())
-	}
-}
 
-func TestFetchAllRetriesServerErrors(t *testing.T) {
-	var calls atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if calls.Add(1) < 3 {
-			w.WriteHeader(http.StatusServiceUnavailable)
-			return
-		}
-		writePage(t, w, []int{1}, "")
-	}))
-	defer srv.Close()
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var calls atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if n := int(calls.Add(1)); n <= len(tt.statuses) {
+					w.Header().Set("Retry-After", "0")
+					w.WriteHeader(tt.statuses[n-1])
+					return
+				}
+				writePage(t, w, []int{1}, "")
+			}))
+			defer srv.Close()
 
-	if _, err := newTestClient(srv.URL).FetchAll(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if calls.Load() != 3 {
-		t.Fatalf("calls = %d, want 3", calls.Load())
+			_, err := newTestClient(srv.URL).FetchAll(t.Context())
+			if (err != nil) != tt.wantErr || calls.Load() != tt.wantCalls {
+				t.Fatalf("err = %v after %d calls, want error %v after %d calls", err, calls.Load(), tt.wantErr, tt.wantCalls)
+			}
+		})
 	}
 }
 
-func TestFetchAllGivesUpAfterMaxAttempts(t *testing.T) {
-	var calls atomic.Int32
+func TestFetchAllReportsClientErrors(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls.Add(1)
-		w.WriteHeader(http.StatusBadGateway)
-	}))
-	defer srv.Close()
-
-	if _, err := newTestClient(srv.URL).FetchAll(t.Context()); err == nil {
-		t.Fatal("expected an error")
-	}
-	if calls.Load() != 3 {
-		t.Fatalf("calls = %d, want 3", calls.Load())
-	}
-}
-
-func TestFetchAllDoesNotRetryClientErrors(t *testing.T) {
-	var calls atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls.Add(1)
 		w.WriteHeader(http.StatusForbidden)
 	}))
 	defer srv.Close()
@@ -156,9 +135,6 @@ func TestFetchAllDoesNotRetryClientErrors(t *testing.T) {
 	var statusErr *StatusError
 	if !errors.As(err, &statusErr) || statusErr.StatusCode != http.StatusForbidden {
 		t.Fatalf("err = %v, want a 403 StatusError", err)
-	}
-	if calls.Load() != 1 {
-		t.Fatalf("calls = %d, want 1", calls.Load())
 	}
 }
 
