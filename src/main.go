@@ -87,7 +87,7 @@ func run(logger *slog.Logger) error {
 				Release:    version,
 			},
 			StaleAfter: cfg.StaleAfter,
-			Lyrics:     lyrics.NewService(filepath.Join(cfg.DataDir, "lyrics"), cfg.UserAgent, logger),
+			Lyrics:     &lyrics.Service{Dir: filepath.Join(cfg.DataDir, "lyrics"), UserAgent: cfg.UserAgent, Logger: logger},
 			Logger:     logger,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,

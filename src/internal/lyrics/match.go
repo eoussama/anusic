@@ -1,6 +1,7 @@
 package lyrics
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 
@@ -42,7 +43,7 @@ func artistMatches(song catalog.Song, artist string) bool {
 	credit := words(artist)
 	joined := strings.Join(credit, "")
 
-	for _, name := range append(song.Artists[:len(song.Artists):len(song.Artists)], song.Aliases...) {
+	for _, name := range slices.Concat(song.Artists, song.Aliases) {
 		w := words(name)
 		if len(w) == 0 {
 			continue
@@ -122,14 +123,7 @@ func foldWidth(s string) string {
 
 func containsAll(set, items []string) bool {
 	for _, item := range items {
-		found := false
-		for _, s := range set {
-			if s == item {
-				found = true
-				break
-			}
-		}
-		if !found {
+		if !slices.Contains(set, item) {
 			return false
 		}
 	}
@@ -137,10 +131,7 @@ func containsAll(set, items []string) bool {
 }
 
 func hasLatin(s string) bool {
-	for _, r := range s {
-		if r < unicode.MaxASCII && unicode.IsLetter(r) {
-			return true
-		}
-	}
-	return false
+	return strings.ContainsFunc(s, func(r rune) bool {
+		return r < unicode.MaxASCII && unicode.IsLetter(r)
+	})
 }

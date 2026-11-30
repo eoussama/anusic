@@ -28,7 +28,7 @@ type record struct {
 }
 
 func (r *record) hasLyrics() bool {
-	return r.Instrumental || (r.PlainLyrics != nil && *r.PlainLyrics != "") || (r.SyncedLyrics != nil && *r.SyncedLyrics != "")
+	return r.Instrumental || r.synced() || (r.PlainLyrics != nil && *r.PlainLyrics != "")
 }
 
 func (r *record) synced() bool {
@@ -41,11 +41,8 @@ func (r *record) synced() bool {
 // It first asks for an exact match, which also makes LRCLIB look for lyrics
 // it does not have yet. It then searches by title and performer, then by
 // title alone, keeping only records whose title and artist match the song.
+// The song has a title and at least one performer.
 func (s *Service) lookup(ctx context.Context, song catalog.Song) (*record, error) {
-	// Without a performer, a title alone is too ambiguous to match.
-	if song.Title == "" || len(song.Artists) == 0 {
-		return nil, nil
-	}
 	artist := song.Artists[0]
 
 	exact, err := s.get(ctx, song.Title, artist)
@@ -111,9 +108,11 @@ func (s *Service) search(ctx context.Context, params url.Values) ([]record, erro
 }
 
 // request sends a paced GET request to LRCLIB and decodes the response. It
-// reports false when LRCLIB answers 404.
+// reports false when LRCLIB answers 404. The caller holds the lookup slot,
+// which guards the pacer.
 func (s *Service) request(ctx context.Context, path string, params url.Values, out any) (bool, error) {
-	if err := s.pace(ctx); err != nil {
+	s.pacer.Interval = cmp.Or(s.MinInterval, 700*time.Millisecond)
+	if err := s.pacer.Wait(ctx); err != nil {
 		return false, err
 	}
 
@@ -124,7 +123,7 @@ func (s *Service) request(ctx context.Context, path string, params url.Values, o
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", s.UserAgent)
 
-	resp, err := s.httpClient().Do(req)
+	resp, err := httpClient.Do(req)
 	if err != nil {
 		return false, err
 	}
@@ -143,31 +142,5 @@ func (s *Service) request(ctx context.Context, path string, params url.Values, o
 	return true, nil
 }
 
-// pace waits until the minimum interval since the previous request has
-// passed. The caller holds the lookup slot.
-func (s *Service) pace(ctx context.Context) error {
-	interval := s.MinInterval
-	if interval == 0 {
-		interval = 700 * time.Millisecond
-	}
-
-	if wait := interval - time.Since(s.last); interval > 0 && !s.last.IsZero() && wait > 0 {
-		t := time.NewTimer(wait)
-		defer t.Stop()
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-t.C:
-		}
-	}
-
-	s.last = time.Now()
-	return nil
-}
-
-func (s *Service) httpClient() *http.Client {
-	if s.HTTP == nil {
-		return &http.Client{Timeout: 10 * time.Second}
-	}
-	return s.HTTP
-}
+// httpClient sends the requests of every service.
+var httpClient = &http.Client{Timeout: 10 * time.Second}

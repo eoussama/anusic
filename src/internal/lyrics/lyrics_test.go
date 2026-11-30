@@ -15,8 +15,6 @@ import (
 	"github.com/eoussama/anusic/src/internal/catalog"
 )
 
-func ptr(s string) *string { return &s }
-
 var gurenNoYumiya = catalog.Song{ID: 5279, Title: "Guren no Yumiya", Artists: []string{"Linked Horizon"}}
 
 // fakeLRCLIB answers like LRCLIB, from the given functions.
@@ -69,7 +67,7 @@ func TestFindUsesTheExactMatchAndCachesIt(t *testing.T) {
 		if q.Get("track_name") != "Guren no Yumiya" || q.Get("artist_name") != "Linked Horizon" {
 			t.Errorf("get(%v)", q)
 		}
-		return http.StatusOK, record{ID: 1038130, TrackName: "Guren no Yumiya", ArtistName: "Linked Horizon", PlainLyrics: ptr("Lyrics"), SyncedLyrics: ptr("[00:01.00] Lyrics")}
+		return http.StatusOK, record{ID: 1038130, TrackName: "Guren no Yumiya", ArtistName: "Linked Horizon", PlainLyrics: new("Lyrics"), SyncedLyrics: new("[00:01.00] Lyrics")}
 	}}
 	s, _ := newService(t, f)
 
@@ -96,9 +94,9 @@ func TestFindSearchesWhenThereIsNoExactMatch(t *testing.T) {
 		// Every result is scanned: the first is by someone else, and timed
 		// lyrics are preferred.
 		return http.StatusOK, []record{
-			{ID: 1, TrackName: "Suiren", ArtistName: "Someone Else", PlainLyrics: ptr("Wrong")},
-			{ID: 2, TrackName: "Suiren (Understanding Love)", ArtistName: "Mizuki Nana", PlainLyrics: ptr("Plain")},
-			{ID: 3, TrackName: "Suiren", ArtistName: "Mizuki Nana", PlainLyrics: ptr("Plain"), SyncedLyrics: ptr("[00:01.00] Timed")},
+			{ID: 1, TrackName: "Suiren", ArtistName: "Someone Else", PlainLyrics: new("Wrong")},
+			{ID: 2, TrackName: "Suiren (Understanding Love)", ArtistName: "Mizuki Nana", PlainLyrics: new("Plain")},
+			{ID: 3, TrackName: "Suiren", ArtistName: "Mizuki Nana", PlainLyrics: new("Plain"), SyncedLyrics: new("[00:01.00] Timed")},
 		}
 	}}
 	s, _ := newService(t, f)
@@ -121,7 +119,7 @@ func TestFindSearchesByNativeTitle(t *testing.T) {
 		if q.Has("artist_name") {
 			t.Errorf("the title-only search filtered by artist: %v", q)
 		}
-		return http.StatusOK, []record{{ID: 9, TrackName: "うちゅうのふしぎ", ArtistName: "Mugendai MewType", PlainLyrics: ptr("Lyrics")}}
+		return http.StatusOK, []record{{ID: 9, TrackName: "うちゅうのふしぎ", ArtistName: "Mugendai MewType", PlainLyrics: new("Lyrics")}}
 	}}
 	s, _ := newService(t, f)
 
@@ -132,7 +130,7 @@ func TestFindSearchesByNativeTitle(t *testing.T) {
 
 func TestFindRejectsOtherSongsAndCachesTheMiss(t *testing.T) {
 	song := catalog.Song{ID: 1, Title: "GO!!!", Artists: []string{"FLOW"}}
-	wrong := record{ID: 7, TrackName: "Go! Go! Drinkers", ArtistName: "FLOW", PlainLyrics: ptr("Wrong")}
+	wrong := record{ID: 7, TrackName: "Go! Go! Drinkers", ArtistName: "FLOW", PlainLyrics: new("Wrong")}
 	f := &fakeLRCLIB{
 		get:    func(url.Values) (int, any) { return http.StatusOK, wrong },
 		search: func(url.Values) (int, any) { return http.StatusOK, []record{wrong} },
@@ -144,11 +142,11 @@ func TestFindRejectsOtherSongsAndCachesTheMiss(t *testing.T) {
 	}
 	calls := f.calls.Load()
 
-	// The miss is cached for a week, then LRCLIB is asked again.
+	// The miss is cached until missTTL, then LRCLIB is asked again.
 	if _, err := s.Find(t.Context(), song); !errors.Is(err, ErrNotFound) || f.calls.Load() != calls {
 		t.Errorf("cached miss: %v, %d calls, want no new call", err, f.calls.Load()-calls)
 	}
-	*clock = clock.Add(8 * 24 * time.Hour)
+	*clock = clock.Add(missTTL + time.Hour)
 	if _, err := s.Find(t.Context(), song); !errors.Is(err, ErrNotFound) || f.calls.Load() == calls {
 		t.Errorf("expired miss: %v, want LRCLIB to be asked again", err)
 	}
@@ -177,7 +175,7 @@ func TestFindServesStaleLyricsWhenTheSourceFails(t *testing.T) {
 		if !healthy {
 			return http.StatusInternalServerError, nil
 		}
-		return http.StatusOK, record{ID: 1, TrackName: "Guren no Yumiya", ArtistName: "Linked Horizon", PlainLyrics: ptr("Lyrics")}
+		return http.StatusOK, record{ID: 1, TrackName: "Guren no Yumiya", ArtistName: "Linked Horizon", PlainLyrics: new("Lyrics")}
 	}}
 	s, clock := newService(t, f)
 
@@ -186,7 +184,7 @@ func TestFindServesStaleLyricsWhenTheSourceFails(t *testing.T) {
 	}
 
 	healthy = false
-	*clock = clock.Add(91 * 24 * time.Hour)
+	*clock = clock.Add(foundTTL + time.Hour)
 	if l, err := s.Find(t.Context(), gurenNoYumiya); err != nil || l.Plain != "Lyrics" {
 		t.Errorf("Find = %+v, %v, want the expired lyrics", l, err)
 	}

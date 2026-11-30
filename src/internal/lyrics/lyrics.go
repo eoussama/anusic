@@ -4,16 +4,17 @@
 package lyrics
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"strconv"
 	"sync"
 	"time"
 
 	"github.com/eoussama/anusic/src/internal/catalog"
+	"github.com/eoussama/anusic/src/internal/pace"
 )
 
 // DefaultEndpoint is the base URL of LRCLIB.
@@ -60,9 +61,6 @@ type Service struct {
 	// UserAgent identifies Anusic, as LRCLIB requires.
 	UserAgent string
 
-	// HTTP is the underlying HTTP client. Defaults to a client with a timeout.
-	HTTP *http.Client
-
 	// Dir is where lyrics are cached, one file per song.
 	Dir string
 
@@ -77,21 +75,22 @@ type Service struct {
 	// Now returns the current time. Defaults to time.Now.
 	Now func() time.Time
 
-	once sync.Once
-	slot chan struct{}
-	last time.Time // Guarded by slot.
-}
-
-// NewService returns a service caching lyrics in dir.
-func NewService(dir, userAgent string, logger *slog.Logger) *Service {
-	return &Service{Dir: dir, UserAgent: userAgent, Logger: logger}
+	once  sync.Once
+	slot  chan struct{}
+	pacer pace.Pacer // Guarded by slot.
 }
 
 // Find returns the lyrics of a song, from the cache when it is fresh and from
 // LRCLIB otherwise. It returns ErrNotFound when LRCLIB has none, and
 // ErrUnavailable when LRCLIB cannot be asked.
 func (s *Service) Find(ctx context.Context, song catalog.Song) (*Lyrics, error) {
-	cached, _ := s.load(song.ID)
+	// Without a performer, a title alone is too ambiguous to match, so such
+	// songs are never looked up.
+	if song.Title == "" || len(song.Artists) == 0 {
+		return nil, ErrNotFound
+	}
+
+	cached := s.load(song.ID)
 	if fresh := s.fresh(cached); fresh != nil {
 		return fresh.result()
 	}
@@ -103,7 +102,7 @@ func (s *Service) Find(ctx context.Context, song catalog.Song) (*Lyrics, error) 
 	}
 	defer s.release()
 
-	cached, _ = s.load(song.ID)
+	cached = s.load(song.ID)
 	if fresh := s.fresh(cached); fresh != nil {
 		return fresh.result()
 	}
@@ -196,10 +195,7 @@ func (s *Service) slots() chan struct{} {
 }
 
 func (s *Service) endpoint() string {
-	if s.Endpoint == "" {
-		return DefaultEndpoint
-	}
-	return s.Endpoint
+	return cmp.Or(s.Endpoint, DefaultEndpoint)
 }
 
 func (s *Service) now() time.Time {

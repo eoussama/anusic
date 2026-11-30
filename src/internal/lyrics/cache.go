@@ -2,11 +2,13 @@ package lyrics
 
 import (
 	"encoding/json"
-	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
 	"time"
+
+	"github.com/eoussama/anusic/src/internal/atomicfile"
 )
 
 // cacheVersion is bumped whenever the cache format changes, so older entries
@@ -28,50 +30,25 @@ func (s *Service) path(songID int) string {
 	return filepath.Join(s.Dir, strconv.Itoa(songID)+".json")
 }
 
-// load returns the cached entry of a song, or nil when there is none.
-func (s *Service) load(songID int) (*cacheEntry, error) {
+// load returns the cached entry of a song, or nil when there is no usable
+// one, so an unreadable entry is simply fetched again.
+func (s *Service) load(songID int) *cacheEntry {
 	raw, err := os.ReadFile(s.path(songID))
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, nil
-		}
-		return nil, err
+		return nil
 	}
 
 	var e cacheEntry
 	if err := json.Unmarshal(raw, &e); err != nil || e.Version != cacheVersion || e.SongID != songID {
-		return nil, err
+		return nil
 	}
-	return &e, nil
+	return &e
 }
 
-// save writes an entry atomically, so a crash never leaves a truncated file.
-func (s *Service) save(e *cacheEntry) (err error) {
+// save writes an entry atomically.
+func (s *Service) save(e *cacheEntry) error {
 	e.Version = cacheVersion
-	raw, err := json.Marshal(e)
-	if err != nil {
-		return err
-	}
-
-	if err := os.MkdirAll(s.Dir, 0o755); err != nil {
-		return err
-	}
-
-	tmp, err := os.CreateTemp(s.Dir, strconv.Itoa(e.SongID)+".*.tmp")
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if err != nil {
-			err = errors.Join(err, os.Remove(tmp.Name()))
-		}
-	}()
-
-	if _, err := tmp.Write(raw); err != nil {
-		return errors.Join(err, tmp.Close())
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), s.path(e.SongID))
+	return atomicfile.Write(s.path(e.SongID), func(w io.Writer) error {
+		return json.NewEncoder(w).Encode(e)
+	})
 }
