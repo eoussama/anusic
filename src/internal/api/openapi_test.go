@@ -1,236 +1,348 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"maps"
+	"math"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/eoussama/anusic/src/internal/catalog"
 )
 
-// These tests keep docs/openapi.json, the published API reference, in sync
-// with the code: routes, status codes, and field names must all match.
+// specDoc is a decoded OpenAPI document.
+type specDoc map[string]any
 
-const specPath = "../../../docs/openapi.json"
-
-type spec struct {
-	OpenAPI string                          `json:"openapi"`
-	Paths   map[string]map[string]operation `json:"paths"`
-
-	Components struct {
-		Schemas map[string]schema `json:"schemas"`
-	} `json:"components"`
-}
-
-type operation struct {
-	Parameters []struct {
-		Name    string `json:"name"`
-		In      string `json:"in"`
-		Example any    `json:"example"`
-	} `json:"parameters"`
-	Responses map[string]json.RawMessage `json:"responses"`
-}
-
-type schema struct {
-	Ref        string                     `json:"$ref"`
-	Properties map[string]json.RawMessage `json:"properties"`
-	AllOf      []schema                   `json:"allOf"`
-}
-
-func loadSpec(t *testing.T) *spec {
+func generate(t *testing.T, opts SpecOptions) specDoc {
 	t.Helper()
 
-	raw, err := os.ReadFile(specPath)
+	raw, err := OpenAPI(opts)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	var s spec
-	if err := json.Unmarshal(raw, &s); err != nil {
-		t.Fatalf("%s is not valid JSON: %v", specPath, err)
+	var doc specDoc
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("the document is not valid JSON: %v", err)
 	}
-	if !strings.HasPrefix(s.OpenAPI, "3.1.") {
-		t.Fatalf("openapi = %q, want 3.1.x", s.OpenAPI)
-	}
-	return &s
+	return doc
 }
 
-// properties returns the sorted property names of a schema, following $ref
-// and allOf.
-func (s *spec) properties(t *testing.T, sc schema) []string {
-	t.Helper()
-
-	if sc.Ref != "" {
-		name := strings.TrimPrefix(sc.Ref, "#/components/schemas/")
-		ref, ok := s.Components.Schemas[name]
+// get walks the document along the given keys.
+func (d specDoc) get(keys ...string) any {
+	var node any = map[string]any(d)
+	for _, k := range keys {
+		m, ok := node.(map[string]any)
 		if !ok {
-			t.Fatalf("unknown schema %s", sc.Ref)
+			return nil
 		}
-		return s.properties(t, ref)
+		node = m[k]
 	}
-
-	names := slices.Collect(maps.Keys(sc.Properties))
-	for _, part := range sc.AllOf {
-		names = append(names, s.properties(t, part)...)
-	}
-	slices.Sort(names)
-	return slices.Compact(names)
+	return node
 }
 
-func (s *spec) schema(t *testing.T, name string) []string {
-	t.Helper()
+func TestOpenAPIDocument(t *testing.T) {
+	doc := generate(t, SpecOptions{Release: "1.2.3", Servers: []string{"http://localhost:8000"}})
 
-	sc, ok := s.Components.Schemas[name]
-	if !ok {
-		t.Fatalf("schema %s is not documented", name)
+	if doc["openapi"] != "3.1.0" {
+		t.Errorf("openapi = %v, want 3.1.0", doc["openapi"])
 	}
-	return s.properties(t, sc)
+	if v := doc.get("info", "version"); v != "1.2.3" {
+		t.Errorf("info.version = %v, want 1.2.3", v)
+	}
+	if servers, _ := doc["servers"].([]any); len(servers) != 1 || servers[0].(map[string]any)["url"] != "http://localhost:8000" {
+		t.Errorf("servers = %v, want http://localhost:8000", doc["servers"])
+	}
+
+	// Without servers, clients resolve paths against the document's own URL.
+	if _, ok := generate(t, SpecOptions{})["servers"]; ok {
+		t.Error("servers are listed although none were given")
+	}
 }
 
-// jsonFields returns the sorted JSON field names of a struct.
-func jsonFields(v any) []string {
-	typ := reflect.TypeOf(v)
-
-	var names []string
-	for i := range typ.NumField() {
-		name, _, _ := strings.Cut(typ.Field(i).Tag.Get("json"), ",")
-		if name != "" && name != "-" {
-			names = append(names, name)
-		}
-	}
-	slices.Sort(names)
-	return names
-}
-
-// jsonKeys returns the sorted keys of a JSON object.
-func jsonKeys(t *testing.T, raw []byte) []string {
-	t.Helper()
-
-	var obj map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &obj); err != nil {
-		t.Fatalf("not a JSON object: %s", raw)
-	}
-	return slices.Sorted(maps.Keys(obj))
-}
-
-// target fills the path parameters of a spec path with their examples.
-func (op operation) target(path string) string {
-	for _, p := range op.Parameters {
-		if p.In == "path" {
-			path = strings.ReplaceAll(path, "{"+p.Name+"}", fmt.Sprint(p.Example))
-		}
-	}
-	return path
-}
-
-func TestSpecDocumentsEveryRoute(t *testing.T) {
-	s := loadSpec(t)
+func TestOpenAPIDocumentsEveryRoute(t *testing.T) {
+	doc := generate(t, SpecOptions{})
+	paths, _ := doc["paths"].(map[string]any)
 
 	var served []string
 	for _, r := range (&Server{}).routes() {
 		served = append(served, r.path)
 	}
-	slices.Sort(served)
 
-	documented := slices.Sorted(maps.Keys(s.Paths))
-	if !slices.Equal(documented, served) {
+	if documented := slices.Sorted(maps.Keys(paths)); !slices.Equal(documented, slices.Sorted(slices.Values(served))) {
 		t.Fatalf("documented paths %q differ from served paths %q", documented, served)
 	}
 
-	for path, item := range s.Paths {
-		if methods := slices.Sorted(maps.Keys(item)); !slices.Equal(methods, []string{"get"}) {
+	ids := map[string]string{}
+	for path, item := range paths {
+		methods := slices.Sorted(maps.Keys(item.(map[string]any)))
+		if !slices.Equal(methods, []string{"get"}) {
 			t.Errorf("%s documents %q, but every route only answers GET", path, methods)
 		}
+
+		id, _ := doc.get("paths", path, "get", "operationId").(string)
+		if other, dup := ids[id]; dup || id == "" {
+			t.Errorf("%s and %s share the operation ID %q", path, other, id)
+		}
+		ids[id] = path
 	}
 }
 
-func TestSpecDocumentsEveryStatus(t *testing.T) {
-	s := loadSpec(t)
+// TestOpenAPIDescribesEveryResponse sends a request to every route, with and
+// without a catalog, and checks that the status is documented and the body
+// matches its documented schema.
+func TestOpenAPIDescribesEveryResponse(t *testing.T) {
+	doc := generate(t, SpecOptions{})
 
-	check := func(h http.Handler, path, target string) {
-		t.Helper()
+	type request struct{ path, target string }
+	var requests []request
+	for _, r := range (&Server{}).routes() {
+		target := r.path
+		for _, p := range r.op.params {
+			if p.in == "path" {
+				target = strings.ReplaceAll(target, "{"+p.name+"}", fmt.Sprint(p.example))
+			}
+		}
+		requests = append(requests, request{r.path, target})
+	}
+	requests = append(requests,
+		request{"/api/v1/anime/{id}", "/api/v1/anime/999999"},
+		request{"/api/v1/anime", "/api/v1/anime?name=titan&year=2013"},
+	)
 
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, nil))
+	for name, store := range map[string]*catalog.Store{"ready": testStore(), "not ready": {}} {
+		h := newHandler(store)
 
-		status := fmt.Sprint(rec.Code)
-		if _, ok := s.Paths[path]["get"].Responses[status]; !ok {
-			t.Errorf("GET %s answered %s, which %s does not document", target, status, path)
+		for _, req := range requests {
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, req.target, nil))
+
+			where := fmt.Sprintf("%s: GET %s (%d)", name, req.target, rec.Code)
+			schema, ok := doc.get("paths", req.path, "get", "responses", strconv.Itoa(rec.Code), "content", "application/json", "schema").(map[string]any)
+			if !ok {
+				t.Errorf("%s: the status is not documented", where)
+				continue
+			}
+
+			var body any
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+				t.Errorf("%s: invalid JSON: %v", where, err)
+				continue
+			}
+			doc.check(t, where, schema, body)
 		}
 	}
-
-	for path, item := range s.Paths {
-		target := item["get"].target(path)
-		check(newHandler(testStore()), path, target)
-		check(newHandler(&catalog.Store{}), path, target)
-	}
-
-	check(newHandler(testStore()), "/api/v1/anime/{id}", "/api/v1/anime/999999")
 }
 
-func TestSpecSchemasMatchModels(t *testing.T) {
-	s := loadSpec(t)
+// check validates a decoded JSON value against a schema of the document.
+func (d specDoc) check(t *testing.T, where string, schema map[string]any, value any) {
+	t.Helper()
 
-	anime := jsonFields(catalog.Anime{})
-	summary := slices.DeleteFunc(slices.Clone(anime), func(f string) bool { return f == "collections" })
+	schema = d.resolve(t, schema)
+	typ, typed := schema["type"].(string)
+	if !typed {
+		return
+	}
 
-	for name, want := range map[string][]string{
-		"Anime":        anime,
-		"AnimeSummary": summary,
-		"Collection":   jsonFields(catalog.Collection{}),
-		"Theme":        jsonFields(catalog.Theme{}),
-		"Source":       jsonFields(catalog.Source{}),
+	if enum, ok := schema["enum"].([]any); ok && !slices.Contains(enum, value) {
+		t.Errorf("%s: %v is not one of %v", where, value, enum)
+	}
+	if c, ok := schema["const"]; ok && c != value {
+		t.Errorf("%s: %v, want %v", where, value, c)
+	}
+
+	switch v := value.(type) {
+	case map[string]any:
+		if typ != "object" {
+			t.Errorf("%s: got an object, want %s", where, typ)
+			return
+		}
+		props, _ := schema["properties"].(map[string]any)
+		if props == nil {
+			return
+		}
+		for key, item := range v {
+			prop, ok := props[key].(map[string]any)
+			if !ok {
+				t.Errorf("%s: field %q is not documented", where, key)
+				continue
+			}
+			d.check(t, where+"."+key, prop, item)
+		}
+		required, _ := schema["required"].([]any)
+		for _, key := range required {
+			if _, ok := v[key.(string)]; !ok {
+				t.Errorf("%s: required field %q is missing", where, key)
+			}
+		}
+
+	case []any:
+		if typ != "array" {
+			t.Errorf("%s: got an array, want %s", where, typ)
+			return
+		}
+		items, _ := schema["items"].(map[string]any)
+		for i, item := range v {
+			d.check(t, fmt.Sprintf("%s[%d]", where, i), items, item)
+		}
+
+	case string:
+		if typ != "string" {
+			t.Errorf("%s: got a string, want %s", where, typ)
+		}
+
+	case bool:
+		if typ != "boolean" {
+			t.Errorf("%s: got a boolean, want %s", where, typ)
+		}
+
+	case float64:
+		if typ != "number" && (typ != "integer" || v != math.Trunc(v)) {
+			t.Errorf("%s: got %v, want %s", where, v, typ)
+		}
+
+	default:
+		t.Errorf("%s: got %v, want %s", where, value, typ)
+	}
+}
+
+// resolve follows a $ref and merges allOf parts into a single schema.
+func (d specDoc) resolve(t *testing.T, schema map[string]any) map[string]any {
+	t.Helper()
+
+	if ref, ok := schema["$ref"].(string); ok {
+		name := strings.TrimPrefix(ref, "#/components/schemas/")
+		target, ok := d.get("components", "schemas", name).(map[string]any)
+		if !ok {
+			t.Fatalf("unknown schema %s", ref)
+		}
+		return d.resolve(t, target)
+	}
+
+	parts, ok := schema["allOf"].([]any)
+	if !ok {
+		return schema
+	}
+
+	merged := map[string]any{"type": "object", "properties": map[string]any{}, "required": []any{}}
+	for _, part := range parts {
+		p := d.resolve(t, part.(map[string]any))
+		if props, ok := p["properties"].(map[string]any); ok {
+			maps.Copy(merged["properties"].(map[string]any), props)
+		}
+		if required, ok := p["required"].([]any); ok {
+			merged["required"] = append(merged["required"].([]any), required...)
+		}
+	}
+	return merged
+}
+
+func TestServesOpenAPI(t *testing.T) {
+	rec := httptest.NewRecorder()
+	newHandler(testStore()).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/openapi.json", nil))
+
+	want, err := OpenAPI(SpecOptions{Release: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "application/json" || !bytes.Equal(rec.Body.Bytes(), want) {
+		t.Errorf("GET /api/openapi.json = %d %s, want the generated document", rec.Code, rec.Header().Get("Content-Type"))
+	}
+}
+
+type DocBase struct {
+	ID int `json:"id" doc:"Identifier." example:"7"`
+}
+
+type DocItem struct {
+	DocBase
+	Name    string     `json:"name" enum:"a,b"`
+	Tags    []string   `json:"tags,omitempty" example:"x, y"`
+	When    *time.Time `json:"when,omitempty"`
+	Link    string     `json:"link" format:"uri"`
+	Child   *DocBase   `json:"child,omitempty" doc:"Nested."`
+	Ignored string     `json:"-"`
+	hidden  string
+}
+
+func TestSchemasFromTypes(t *testing.T) {
+	sc := newSchemas()
+	ref := sc.of(reflect.TypeFor[DocItem]())
+	if sc.err != nil {
+		t.Fatal(sc.err)
+	}
+
+	if got := string(must(json.Marshal(ref))); got != `{"$ref":"#/components/schemas/DocItem"}` {
+		t.Errorf("ref = %s", got)
+	}
+
+	want := `{
+		"DocItem": {
+			"allOf": [
+				{"$ref": "#/components/schemas/DocBase"},
+				{
+					"type": "object",
+					"required": ["name", "link"],
+					"properties": {
+						"name": {"type": "string", "enum": ["a", "b"]},
+						"tags": {"type": "array", "items": {"type": "string"}, "examples": [["x", "y"]]},
+						"when": {"type": "string", "format": "date-time"},
+						"link": {"type": "string", "format": "uri"},
+						"child": {"$ref": "#/components/schemas/DocBase", "description": "Nested."}
+					}
+				}
+			]
+		},
+		"DocBase": {
+			"type": "object",
+			"required": ["id"],
+			"properties": {
+				"id": {"type": "integer", "description": "Identifier.", "examples": [7]}
+			}
+		}
+	}`
+
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, []byte(want)); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(must(json.Marshal(sc.components))); got != compact.String() {
+		t.Errorf("components =\n%s\nwant\n%s", got, compact.String())
+	}
+}
+
+func TestSchemasRejectBadTags(t *testing.T) {
+	for name, typ := range map[string]reflect.Type{
+		"invalid example": reflect.TypeFor[struct {
+			N int `json:"n" example:"many"`
+		}](),
+		"invalid enum": reflect.TypeFor[struct {
+			B bool `json:"b" enum:"yes"`
+		}](),
+		"unsupported type": reflect.TypeFor[struct {
+			C chan int `json:"c"`
+		}](),
 	} {
-		if got := s.schema(t, name); !slices.Equal(got, want) {
-			t.Errorf("schema %s documents %q, but the API returns %q", name, got, want)
+		sc := newSchemas()
+		sc.of(typ)
+		if sc.err == nil {
+			t.Errorf("%s: no error", name)
 		}
 	}
 }
 
-func TestSpecSchemasMatchResponses(t *testing.T) {
-	s := loadSpec(t)
-	h := newHandler(testStore())
-
-	get := func(target string) []byte {
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, nil))
-		return rec.Body.Bytes()
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
 	}
-
-	data := func(body []byte, field string) []byte {
-		var env map[string]json.RawMessage
-		if err := json.Unmarshal(body, &env); err != nil {
-			t.Fatal(err)
-		}
-		return env[field]
-	}
-
-	tests := []struct {
-		name   string
-		schema string
-		body   []byte
-	}{
-		{"/healthz", "Health", get("/healthz")},
-		{"/api", "InfoEnvelope", get("/api")},
-		{"/api data", "Info", data(get("/api"), "data")},
-		{"/api/v1", "V1InfoEnvelope", get("/api/v1")},
-		{"/api/v1 data", "V1Info", data(get("/api/v1"), "data")},
-		{"/api/v1/anime", "AnimeListEnvelope", get("/api/v1/anime")},
-		{"/api/v1/anime/1", "AnimeEnvelope", get("/api/v1/anime/1")},
-		{"/api/v1/anime/999999", "ErrorEnvelope", get("/api/v1/anime/999999")},
-		{"/api/v1/anime/999999 error", "Error", data(get("/api/v1/anime/999999"), "error")},
-	}
-
-	for _, tt := range tests {
-		if got, want := jsonKeys(t, tt.body), s.schema(t, tt.schema); !slices.Equal(got, want) {
-			t.Errorf("%s returns %q, but schema %s documents %q", tt.name, got, tt.schema, want)
-		}
-	}
+	return v
 }

@@ -39,7 +39,7 @@ func malIDs(a *animethemes.Anime) []int {
 
 // convertAnime maps an AnimeThemes anime to a v1 anime identified by id.
 func convertAnime(a *animethemes.Anime, id int) *Anime {
-	anime := &Anime{
+	anime := &Anime{AnimeSummary: AnimeSummary{
 		ID:     id,
 		Name:   a.Title.Romaji,
 		Year:   a.Year,
@@ -47,7 +47,7 @@ func convertAnime(a *animethemes.Anime, id int) *Anime {
 		Season: a.Season,
 		Format: a.Format,
 		Cover:  cover(a.Images),
-	}
+	}}
 	anime.addNames(a)
 	anime.addThemes(a)
 	return anime

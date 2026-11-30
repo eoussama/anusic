@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"encoding/json"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -165,15 +166,25 @@ func TestFilter(t *testing.T) {
 	}
 }
 
-func TestSummaryDropsCollections(t *testing.T) {
+func TestSummaryMatchesTheAnime(t *testing.T) {
 	c := Build(fixture(), time.Time{})
 	a, _ := c.Get(1)
 
-	if s := a.Summary(); s.Collections != nil {
-		t.Error("Summary kept the collections")
+	var full, summary map[string]any
+	if err := json.Unmarshal(must(json.Marshal(a)), &full); err != nil {
+		t.Fatal(err)
 	}
-	if len(a.Collections) == 0 {
-		t.Error("Summary modified the original anime")
+	if err := json.Unmarshal(must(json.Marshal(a.Summary())), &summary); err != nil {
+		t.Fatal(err)
+	}
+
+	// The summary is the anime as serialized, minus its collections.
+	if _, ok := full["collections"]; !ok {
+		t.Fatal("the anime has no collections to drop")
+	}
+	delete(full, "collections")
+	if !reflect.DeepEqual(summary, full) {
+		t.Errorf("summary = %v, want %v", summary, full)
 	}
 }
 

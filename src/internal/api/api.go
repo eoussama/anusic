@@ -3,6 +3,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -11,12 +12,43 @@ import (
 	"github.com/eoussama/anusic/src/internal/catalog"
 )
 
-// Info describes the running service.
+// Info describes the running service. It is also the data of GET /api.
 type Info struct {
-	Name       string
-	Author     string
-	Repository string
-	Release    string
+	Name       string `json:"name" example:"Anusic"`
+	Author     string `json:"author" example:"eoussama"`
+	Repository string `json:"repository" format:"uri" example:"https://github.com/eoussama/anusic"`
+	Release    string `json:"release" doc:"Release of the running service." example:"0.2.0"`
+}
+
+// VersionInfo describes version 1 of the API.
+type VersionInfo struct {
+	Name       string `json:"name" example:"Anusic"`
+	Author     string `json:"author" example:"eoussama"`
+	Repository string `json:"repository" format:"uri" example:"https://github.com/eoussama/anusic"`
+	Version    int    `json:"version" doc:"Version of the API." example:"1"`
+}
+
+// Health reports the state of the catalog.
+type Health struct {
+	Status   string     `json:"status" doc:"Always ok while the service runs." enum:"ok"`
+	Ready    bool       `json:"ready" doc:"Whether the first sync has completed."`
+	Stale    bool       `json:"stale" doc:"Whether the last successful sync is older than the configured threshold, two days by default. It usually means AnimeThemes has been unreachable or has changed its API."`
+	Anime    int        `json:"anime" doc:"Number of anime in the catalog." example:"5021"`
+	SyncedAt *time.Time `json:"syncedAt,omitempty" doc:"When the catalog was synced. Omitted until the first sync completes."`
+}
+
+// Error describes why a request failed.
+type Error struct {
+	Name        string `json:"name" doc:"Machine-readable error name." enum:"AnimeNotFound,CatalogNotReady,RouteNotFound,InternalError"`
+	Description string `json:"description" doc:"Human-readable explanation."`
+}
+
+// envelope is the response format shared by every /api route.
+type envelope struct {
+	Status   int    `json:"status"`
+	HasError bool   `json:"hasError"`
+	Error    *Error `json:"error,omitempty"`
+	Data     any    `json:"data,omitempty"`
 }
 
 // Options configures the API.
@@ -37,6 +69,7 @@ type Server struct {
 	store      *catalog.Store
 	info       Info
 	staleAfter time.Duration
+	spec       []byte
 	logger     *slog.Logger
 }
 
@@ -47,7 +80,14 @@ func NewHandler(store *catalog.Store, opts Options) http.Handler {
 		logger = slog.New(slog.DiscardHandler)
 	}
 
-	s := &Server{store: store, info: opts.Info, staleAfter: opts.StaleAfter, logger: logger}
+	// The document only depends on the code, which the tests cover, so a
+	// failure here is a programming error.
+	spec, err := OpenAPI(SpecOptions{Release: opts.Info.Release})
+	if err != nil {
+		panic(fmt.Sprintf("api: generating the OpenAPI document: %v", err))
+	}
+
+	s := &Server{store: store, info: opts.Info, staleAfter: opts.StaleAfter, spec: spec, logger: logger}
 
 	mux := http.NewServeMux()
 	for _, r := range s.routes() {
@@ -59,36 +99,75 @@ func NewHandler(store *catalog.Store, opts Options) http.Handler {
 	return recoverer(logger, logRequests(logger, cors(mux)))
 }
 
-// route is a GET route of the API. Paths use the same {param} syntax as
-// OpenAPI, so they can be checked against docs/openapi.json.
+// route is a GET route of the API, along with its documentation. Paths use
+// the same {param} syntax as OpenAPI.
 type route struct {
 	path    string
 	handler http.HandlerFunc
+	op      operation
 }
 
-// routes lists every route of the API. Each one also answers with a trailing
-// slash.
+// routes lists every route of the API, in the order they are documented.
+// Each one also answers with a trailing slash.
 func (s *Server) routes() []route {
 	return []route{
-		{"/healthz", s.health},
-		{"/api", s.index},
-		{"/api/v1", s.v1Index},
-		{"/api/v1/anime", s.v1AnimeList},
-		{"/api/v1/anime/{id}", s.v1Anime},
+		{"/api/v1/anime", s.v1AnimeList, operation{
+			id:          "listAnime",
+			tag:         tagAnime,
+			summary:     "List anime",
+			description: "Returns every anime matching the filters, sorted by name, without their themes. Without filters, the whole catalog is returned.",
+			params: []param{
+				{"name", "query", "Words that must all appear, in order and regardless of case, in the name or one of the alternative names of an anime.", "titan"},
+				{"year", "query", "Comma-separated release years. An anime matches when it was released in any of them.", "2013,2019"},
+			},
+			responses: []response{
+				ok[[]catalog.AnimeSummary]("The matching anime. The list is empty when nothing matches."),
+				notReady,
+			},
+		}},
+		{"/api/v1/anime/{id}", s.v1Anime, operation{
+			id:          "getAnime",
+			tag:         tagAnime,
+			summary:     "Get an anime",
+			description: "Returns an anime and its themes, grouped into collections. Anime that AnimeThemes splits in several parts, such as the two halves of a film, are merged under their shared MyAnimeList ID.",
+			params: []param{
+				{"id", "path", "MyAnimeList ID of the anime.", 1},
+			},
+			responses: []response{
+				ok[catalog.Anime]("The anime and its themes."),
+				failure(http.StatusNotFound, "No anime has this MyAnimeList ID."),
+				notReady,
+			},
+		}},
+		{"/api", s.index, operation{
+			id:          "getInfo",
+			tag:         tagService,
+			summary:     "Service information",
+			description: "Returns the name and release of the running service.",
+			responses:   []response{ok[Info]("Information about the service.")},
+		}},
+		{"/api/v1", s.v1Index, operation{
+			id:          "getVersionInfo",
+			tag:         tagService,
+			summary:     "API version information",
+			description: "Returns the name of the service and the version of the API.",
+			responses:   []response{ok[VersionInfo]("Information about version 1 of the API.")},
+		}},
+		{"/api/openapi.json", s.openAPI, operation{
+			id:          "getOpenAPI",
+			tag:         tagService,
+			summary:     "OpenAPI document",
+			description: "Returns this API reference as an OpenAPI 3.1 document, generated from the code of the running service.",
+			responses:   []response{plain[map[string]any]("The OpenAPI document.")},
+		}},
+		{"/healthz", s.health, operation{
+			id:          "getHealth",
+			tag:         tagService,
+			summary:     "Health check",
+			description: "Reports the state of the catalog, outside of the usual envelope. It always answers 200 while the service runs, since a stale catalog is still served. Monitors should check stale instead.",
+			responses:   []response{plain[Health]("The state of the catalog.")},
+		}},
 	}
-}
-
-// envelope is the response format shared by every API route.
-type envelope struct {
-	Status   int       `json:"status"`
-	HasError bool      `json:"hasError"`
-	Error    *apiError `json:"error,omitempty"`
-	Data     any       `json:"data,omitempty"`
-}
-
-type apiError struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
 }
 
 func (s *Server) ok(w http.ResponseWriter, data any) {
@@ -99,7 +178,7 @@ func (s *Server) fail(w http.ResponseWriter, status int, name, description strin
 	s.write(w, status, envelope{
 		Status:   status,
 		HasError: true,
-		Error:    &apiError{Name: name, Description: description},
+		Error:    &Error{Name: name, Description: description},
 	})
 }
 
@@ -127,13 +206,7 @@ func (s *Server) catalog(w http.ResponseWriter) (*catalog.Catalog, bool) {
 // process runs, so container hosts never restart Anusic over a stale catalog
 // it can still serve; monitors should check the stale field instead.
 func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
-	health := struct {
-		Status   string     `json:"status"`
-		Ready    bool       `json:"ready"`
-		Stale    bool       `json:"stale"`
-		Anime    int        `json:"anime"`
-		SyncedAt *time.Time `json:"syncedAt,omitempty"`
-	}{Status: "ok"}
+	health := Health{Status: "ok"}
 
 	if c := s.store.Catalog(); c != nil {
 		syncedAt := c.SyncedAt()
@@ -146,22 +219,19 @@ func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
 	s.write(w, http.StatusOK, health)
 }
 
+func (s *Server) openAPI(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	if _, err := w.Write(s.spec); err != nil {
+		s.logger.Warn("writing response", "error", err)
+	}
+}
+
 func (s *Server) index(w http.ResponseWriter, _ *http.Request) {
-	s.ok(w, struct {
-		Name       string `json:"name"`
-		Author     string `json:"author"`
-		Repository string `json:"repository"`
-		Release    string `json:"release"`
-	}{s.info.Name, s.info.Author, s.info.Repository, s.info.Release})
+	s.ok(w, s.info)
 }
 
 func (s *Server) v1Index(w http.ResponseWriter, _ *http.Request) {
-	s.ok(w, struct {
-		Name       string `json:"name"`
-		Author     string `json:"author"`
-		Repository string `json:"repository"`
-		Version    int    `json:"version"`
-	}{s.info.Name, s.info.Author, s.info.Repository, 1})
+	s.ok(w, VersionInfo{Name: s.info.Name, Author: s.info.Author, Repository: s.info.Repository, Version: 1})
 }
 
 func (s *Server) v1AnimeList(w http.ResponseWriter, r *http.Request) {
@@ -173,7 +243,7 @@ func (s *Server) v1AnimeList(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	matches := c.Filter(query.Get("name"), query.Get("year"))
 
-	list := make([]catalog.Anime, 0, len(matches))
+	list := make([]catalog.AnimeSummary, 0, len(matches))
 	for _, a := range matches {
 		list = append(list, a.Summary())
 	}
