@@ -1,6 +1,7 @@
 package config
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -72,11 +73,22 @@ func TestLoadStaleAfter(t *testing.T) {
 		{map[string]string{"ANUSIC_STALE_AFTER": "36h"}, 36 * time.Hour},
 		// Without periodic syncs, any threshold is allowed.
 		{map[string]string{"ANUSIC_SYNC_INTERVAL": "0", "ANUSIC_STALE_AFTER": "1h"}, time.Hour},
+		// A huge interval does not overflow into a disabled check.
+		{map[string]string{"ANUSIC_SYNC_INTERVAL": "2000000h"}, math.MaxInt64 - 1},
 	} {
 		cfg, err := Load(env(tt.vars), defaults)
 		if err != nil || cfg.StaleAfter != tt.want {
 			t.Errorf("Load(%v) = %v, %v, want %v", tt.vars, cfg.StaleAfter, err, tt.want)
 		}
+	}
+}
+
+func TestLoadKeepsADefaultStaleAfter(t *testing.T) {
+	withDefault := defaults
+	withDefault.StaleAfter = 36 * time.Hour
+
+	if cfg, err := Load(env(nil), withDefault); err != nil || cfg.StaleAfter != 36*time.Hour {
+		t.Errorf("Load = %v, %v, want the default of 36h", cfg.StaleAfter, err)
 	}
 }
 
