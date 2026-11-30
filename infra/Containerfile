@@ -13,8 +13,10 @@ WORKDIR /src
 COPY go.mod ./
 COPY src ./src
 
+# The build cache mount keeps compiled packages between local rebuilds.
 ARG VERSION=dev
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /out/anusic ./src \
+RUN --mount=type=cache,target=/root/.cache/go-build \
+	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /out/anusic ./src \
 	&& mkdir -p /out/data
 
 # Run it on a minimal, non-root image that ships CA certificates.

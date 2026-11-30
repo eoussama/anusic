@@ -11,6 +11,7 @@ on:
       - go.mod
       - docs/**
       - .github/workflows/docs.yml
+      - .github/actions/openapi/**
   workflow_dispatch:
 
 permissions: {}
@@ -32,20 +33,14 @@ jobs:
           # Tags are needed to version the document.
           fetch-depth: 0
 
-      - uses: actions/setup-go@v7
+      - name: Find the version
+        id: version
+        run: echo "release=$(git describe --tags --always)" >> "$GITHUB_OUTPUT"
+
+      - uses: ./.github/actions/openapi
         with:
-          go-version-file: go.mod
-          cache-dependency-path: go.mod
-
-      - name: Generate the OpenAPI document
-        run: go run ./src/cmd/openapi -release "$(git describe --tags --always)" -server http://localhost:8000 -o docs/openapi.json
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: lts/*
-
-      - name: Lint the OpenAPI document
-        run: npx --yes @redocly/cli@2.78.0 lint docs/openapi.json
+          release: ${{ steps.version.outputs.release }}
+          server: http://localhost:8000
 
       - uses: actions/configure-pages@v6
 

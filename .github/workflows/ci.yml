@@ -3,10 +3,17 @@ name: CI
 on:
   push:
     branches: [master]
+    paths-ignore: ["**.md"]
   pull_request:
+    paths-ignore: ["**.md"]
 
 permissions:
   contents: read
+
+# A new push to a pull request supersedes its previous run.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
@@ -44,20 +51,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v7
+      - uses: ./.github/actions/openapi
         with:
-          go-version-file: go.mod
-          cache-dependency-path: go.mod
-
-      - name: Generate the OpenAPI document
-        run: go run ./src/cmd/openapi -release ci -o docs/openapi.json
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: lts/*
-
-      - name: Lint the OpenAPI document
-        run: npx --yes @redocly/cli@2.78.0 lint docs/openapi.json
+          release: ci
 
   image:
     name: Image
@@ -67,10 +63,13 @@ jobs:
 
       - uses: docker/setup-buildx-action@v4
 
+      # The image is only built, not published, so it keeps the default
+      # version: a per-commit version would defeat the layer cache.
       - name: Build
         uses: docker/build-push-action@v7
         with:
           context: .
           file: infra/Containerfile
           push: false
-          build-args: VERSION=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
