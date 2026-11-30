@@ -1,0 +1,185 @@
+package catalog
+
+import (
+	"encoding/json"
+	"slices"
+	"testing"
+	"time"
+)
+
+func names(anime []*Anime) []string {
+	var out []string
+	for _, a := range anime {
+		out = append(out, a.Name)
+	}
+	return out
+}
+
+func TestBuildKeysAnimeByMyAnimeListID(t *testing.T) {
+	c := Build(fixture(), time.Time{})
+
+	// Bocchi's two parts are merged, and Rick and Morty has no MAL ID.
+	if c.Len() != 4 {
+		t.Fatalf("Len = %d, want 4", c.Len())
+	}
+	if c.Skipped() != 1 {
+		t.Errorf("Skipped = %d, want 1", c.Skipped())
+	}
+
+	for _, id := range []int{1, 16498, 55357, 57820, 61971} {
+		if _, ok := c.Get(id); !ok {
+			t.Errorf("Get(%d) found nothing", id)
+		}
+	}
+	if _, ok := c.Get(16498000); ok {
+		t.Error("Get found an anime for an unknown ID")
+	}
+
+	// An anime listed twice on MyAnimeList is reachable by both IDs and
+	// identified by the first.
+	a, _ := c.Get(61971)
+	b, _ := c.Get(57820)
+	if a != b || a.ID != 57820 {
+		t.Errorf("Get(61971) = %d, want the same anime as Get(57820)", a.ID)
+	}
+}
+
+func TestBuildMapsAnime(t *testing.T) {
+	c := Build(fixture(), time.Time{})
+	a, _ := c.Get(1)
+
+	if a.Name != "Cowboy Bebop" || a.Year != 1998 || a.Slug != "cowboy_bebop" || a.Season != "SPRING" || a.Format != "TV" {
+		t.Errorf("unexpected anime fields: %+v", a.Summary())
+	}
+	if a.Cover != "large.png" {
+		t.Errorf("Cover = %q, want the large cover", a.Cover)
+	}
+
+	if len(a.Collections) != 1 || a.Collections[0].Name != DefaultCollection {
+		t.Fatalf("Collections = %+v, want only the default collection", a.Collections)
+	}
+
+	themes := a.Collections[0].Themes
+	if len(themes) != 2 {
+		t.Fatalf("got %d themes, want 2", len(themes))
+	}
+
+	// Openings come before endings, regardless of upstream order.
+	op, ed := themes[0], themes[1]
+	if op.Name != "Tank!" || op.Type != ThemeTypeOP || op.Order != 1 || op.Version != 1 {
+		t.Errorf("unexpected opening: %+v", op)
+	}
+	if ed.Name != "The Real Folk Blues" || ed.Type != ThemeTypeED {
+		t.Errorf("unexpected ending: %+v", ed)
+	}
+	if !slices.Equal(ed.Episodes, []string{"1-12", "14-25"}) {
+		t.Errorf("Episodes = %q, want [1-12 14-25]", ed.Episodes)
+	}
+	if !slices.Equal(op.Artists, []string{"The Seatbelts"}) {
+		t.Errorf("Artists = %q, want [The Seatbelts]", op.Artists)
+	}
+
+	src := op.Sources[0]
+	want := Source{
+		Link:         "https://v.animethemes.moe/CowboyBebop-OP1.webm",
+		Format:       "webm",
+		Resolution:   "1080",
+		IsTransition: true,
+		Tags:         []string{"BD"},
+		Audio:        "https://a.animethemes.moe/CowboyBebop-OP1.webm.ogg",
+	}
+	if got, _ := json.Marshal(src); string(got) != string(must(json.Marshal(want))) {
+		t.Errorf("source = %s, want %s", got, must(json.Marshal(want)))
+	}
+}
+
+func TestBuildGroupsThemesIntoCollections(t *testing.T) {
+	c := Build(fixture(), time.Time{})
+	a, _ := c.Get(16498)
+
+	if len(a.Collections) != 2 || a.Collections[0].Name != DefaultCollection || a.Collections[1].Name != "English Version" {
+		t.Fatalf("Collections = %+v, want the default then the English version", a.Collections)
+	}
+
+	// Each entry becomes a theme, ordered by version.
+	themes := a.Collections[0].Themes
+	if len(themes) != 2 || themes[0].Version != 1 || themes[1].Version != 2 {
+		t.Fatalf("themes = %+v, want versions 1 and 2", themes)
+	}
+	if !themes[1].Sources[0].IsOver {
+		t.Error("IsOver = false, want true for an overlapping video")
+	}
+	if themes[1].Episodes == nil || len(themes[1].Episodes) != 0 {
+		t.Errorf("Episodes = %#v, want an empty list", themes[1].Episodes)
+	}
+
+	// Alternative names are deduplicated, ignoring case.
+	if !slices.Equal(a.AltNames, []string{"Attack on Titan", "SnK"}) {
+		t.Errorf("AltNames = %q, want [Attack on Titan SnK]", a.AltNames)
+	}
+}
+
+func TestBuildMergesAnimeSharingAnID(t *testing.T) {
+	c := Build(fixture(), time.Time{})
+	a, _ := c.Get(55357)
+
+	if a.Name != "Bocchi the Rock! Re:" || a.Slug != "bocchi_the_rock_re" {
+		t.Errorf("merged anime = %q (%s), want the first part", a.Name, a.Slug)
+	}
+	if !slices.Contains(a.AltNames, "Bocchi the Rock! Re:Re:") {
+		t.Errorf("AltNames = %q, want the second part's name", a.AltNames)
+	}
+
+	themes := a.Collections[0].Themes
+	if len(themes) != 2 || themes[0].Name != "Re: Re:" || themes[1].Name != "Seishun Complex" || themes[1].Type != ThemeTypeInsert {
+		t.Errorf("themes = %+v, want the themes of both parts", themes)
+	}
+}
+
+func TestFilter(t *testing.T) {
+	c := Build(fixture(), time.Time{})
+
+	tests := []struct {
+		name, query, years string
+		want               []string
+	}{
+		{"everything", "", "", []string{"Bocchi the Rock! Re:", "Cowboy Bebop", "Kamitsubaki-shi Kensetsuchuu.", "Shingeki no Kyojin"}},
+		{"case-insensitive", "BEBOP", "", []string{"Cowboy Bebop"}},
+		{"words in order", "cow bop", "", []string{"Cowboy Bebop"}},
+		{"words out of order", "bop cow", "", nil},
+		{"alternative name", "titan", "", []string{"Shingeki no Kyojin"}},
+		{"merged name", "re:re:", "", []string{"Bocchi the Rock! Re:"}},
+		{"single year", "", "1998", []string{"Cowboy Bebop"}},
+		{"several years", "", "1998, 2013", []string{"Cowboy Bebop", "Shingeki no Kyojin"}},
+		{"name and year", "o", "2013", []string{"Shingeki no Kyojin"}},
+		{"invalid year", "", "nineties", nil},
+		{"regexp metacharacters", "(", "", nil},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := names(c.Filter(tt.query, tt.years)); !slices.Equal(got, tt.want) {
+				t.Errorf("Filter(%q, %q) = %q, want %q", tt.query, tt.years, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestSummaryDropsCollections(t *testing.T) {
+	c := Build(fixture(), time.Time{})
+	a, _ := c.Get(1)
+
+	if s := a.Summary(); s.Collections != nil {
+		t.Error("Summary kept the collections")
+	}
+	if len(a.Collections) == 0 {
+		t.Error("Summary modified the original anime")
+	}
+}
+
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
+}
