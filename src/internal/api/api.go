@@ -216,7 +216,7 @@ func (s *Server) routes() []route {
 			responses: []response{
 				ok[lyrics.Lyrics]("The lyrics of the song."),
 				failure("No theme uses a song with this ID, or LRCLIB has no lyrics for it.", errSongNotFound, errLyricsNotFound),
-				failure("LRCLIB could not be reached. Try again after the delay given by Retry-After.", errLyricsUnavailable),
+				failure("LRCLIB could not be reached, or did not answer in time. A lookup still running completes in the background, so try again after the delay given by Retry-After.", errLyricsUnavailable),
 				notReady,
 			},
 		}},
@@ -456,7 +456,7 @@ func (s *Server) v1Lyrics(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, lyrics.ErrNotFound):
 		s.fail(w, errLyricsNotFound, "No lyrics were found for song "+strconv.Itoa(id))
 	case err != nil:
-		s.fail(w, errLyricsUnavailable, "The lyrics source could not be reached, try again in a minute")
+		s.fail(w, errLyricsUnavailable, "The lyrics source could not be reached in time, try again in a minute")
 	default:
 		s.ok(w, l)
 	}

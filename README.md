@@ -160,7 +160,7 @@ Franchises, such as Gundam or Fate, group related anime. They come from AnimeThe
 
 - `plain` holds the lyrics as text, and `synced` the same lyrics timed line by line in the [LRC format](https://en.wikipedia.org/wiki/LRC_(file_format)), when available.
 - Lyrics come from [LRCLIB](https://lrclib.net), a free and open lyrics database. They are only served when the title and a performer match the song exactly, since wrong lyrics are worse than none, so songs without a performer credit on AnimeThemes, about a third of them, are never looked up. Together with LRCLIB's own gaps, that means lyrics for roughly a quarter of songs, mostly the popular ones, so expect `404 LyricsNotFound` often.
-- Lyrics are fetched the first time a song is requested, which can take a few seconds, then cached under `data/lyrics/`. Found lyrics are refreshed every 90 days, and misses are retried after a week, as LRCLIB keeps growing. If LRCLIB is unreachable, the API answers `502 LyricsSourceUnavailable`, or serves cached lyrics when it has them.
+- Lyrics are fetched the first time a song is requested, which can take a few seconds, then cached under `data/lyrics/`. Found lyrics are refreshed every 90 days, and misses are retried after a week, as LRCLIB keeps growing. If LRCLIB is unreachable or slow to answer, the API answers `502 LyricsSourceUnavailable`, or serves cached lyrics when it has them. A slow lookup still completes in the background, so retrying a minute later usually gets the lyrics.
 - Lyrics remain the property of their respective authors.
 
 ## Configuration
