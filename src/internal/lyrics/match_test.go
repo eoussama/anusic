@@ -51,6 +51,12 @@ func TestMatches(t *testing.T) {
 			want: true,
 		},
 		{
+			name:  "wave dash subtitle",
+			song:  catalog.Song{Native: "残響散歌 〜TV Size〜", Artists: []string{"Aimer"}},
+			track: "残響散歌", artist: "Aimer",
+			want: true,
+		},
+		{
 			name:  "native performer name inside a credit",
 			song:  catalog.Song{Title: "Song", Artists: []string{"Marina Inoue"}, Aliases: []string{"井上麻里奈"}},
 			track: "Song", artist: "大槻ケンヂと井上麻里奈",

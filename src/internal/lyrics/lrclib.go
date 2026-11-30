@@ -27,12 +27,28 @@ type record struct {
 	SyncedLyrics *string `json:"syncedLyrics"`
 }
 
-func (r *record) hasLyrics() bool {
-	return r.Instrumental || r.synced() || (r.PlainLyrics != nil && *r.PlainLyrics != "")
-}
+// What a record holds, from the least to the most useful.
+const (
+	rankNothing = iota
+	rankInstrumental
+	rankPlain
+	rankSynced
+)
 
-func (r *record) synced() bool {
-	return r.SyncedLyrics != nil && *r.SyncedLyrics != ""
+// rank tells what a record holds. A nil record holds nothing.
+func (r *record) rank() int {
+	switch {
+	case r == nil:
+		return rankNothing
+	case r.SyncedLyrics != nil && *r.SyncedLyrics != "":
+		return rankSynced
+	case r.PlainLyrics != nil && *r.PlainLyrics != "":
+		return rankPlain
+	case r.Instrumental:
+		return rankInstrumental
+	default:
+		return rankNothing
+	}
 }
 
 // lookup finds the LRCLIB record of a song. It returns nil without an error
@@ -41,47 +57,50 @@ func (r *record) synced() bool {
 // It first asks for an exact match, which also makes LRCLIB look for lyrics
 // it does not have yet. It then searches by title and performer, then by
 // title alone, keeping only records whose title and artist match the song.
-// The song has a title and at least one performer.
+// The song has a title, romaji or native, and at least one performer.
+//
+// Lyrics end the lookup. A record marking the song as instrumental does not,
+// since it may be an instrumental version sharing the song's title, as in
+// "Guren no Yumiya (Instrumental)": it is only kept if no lyrics turn up.
 func (s *Service) lookup(ctx context.Context, song catalog.Song) (*record, error) {
+	title := cmp.Or(song.Title, song.Native)
 	artist := song.Artists[0]
 
-	exact, err := s.get(ctx, song.Title, artist)
+	exact, err := s.get(ctx, title, artist)
 	if err != nil {
 		return nil, err
 	}
-	if exact != nil && exact.hasLyrics() && matches(song, exact) {
-		return exact, nil
+	var found *record
+	if exact.rank() > rankNothing && matches(song, exact) {
+		found = exact
 	}
 
 	searches := []url.Values{
-		{"track_name": {song.Title}, "artist_name": {artist}},
+		{"track_name": {title}, "artist_name": {artist}},
 		{"track_name": {cmp.Or(song.Native, song.Title)}},
 	}
 	for _, params := range searches {
+		if found.rank() >= rankPlain {
+			break
+		}
 		results, err := s.search(ctx, params)
 		if err != nil {
 			return nil, err
 		}
-		if best := best(song, results); best != nil {
-			return best, nil
+		if r := best(song, results); r.rank() > found.rank() {
+			found = r
 		}
 	}
 
-	return nil, nil
+	return found, nil
 }
 
-// best returns the matching record with lyrics, preferring timed ones.
+// best returns the matching record that holds the most, the first one on a
+// tie. It returns nil when no record matches or holds anything.
 func best(song catalog.Song, results []record) *record {
 	var found *record
 	for i := range results {
-		r := &results[i]
-		if !r.hasLyrics() || !matches(song, r) {
-			continue
-		}
-		if r.synced() {
-			return r
-		}
-		if found == nil {
+		if r := &results[i]; r.rank() > found.rank() && matches(song, r) {
 			found = r
 		}
 	}

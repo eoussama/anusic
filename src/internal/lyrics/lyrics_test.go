@@ -110,6 +110,52 @@ func TestFindSearchesWhenThereIsNoExactMatch(t *testing.T) {
 	}
 }
 
+func TestFindPrefersLyricsToAnInstrumentalVersion(t *testing.T) {
+	instrumental := record{ID: 1, TrackName: "Guren no Yumiya (Instrumental)", ArtistName: "Linked Horizon", Instrumental: true}
+	f := &fakeLRCLIB{
+		get: func(url.Values) (int, any) { return http.StatusOK, instrumental },
+		search: func(url.Values) (int, any) {
+			return http.StatusOK, []record{instrumental, {ID: 2, TrackName: "Guren no Yumiya", ArtistName: "Linked Horizon", PlainLyrics: new("Lyrics")}}
+		},
+	}
+	s, _ := newService(t, f)
+
+	l, err := s.Find(t.Context(), gurenNoYumiya)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.Instrumental || l.Plain != "Lyrics" {
+		t.Errorf("lyrics = %+v, want the vocal version", l)
+	}
+}
+
+func TestFindServesInstrumentalSongs(t *testing.T) {
+	song := catalog.Song{ID: 1, Title: "Tank!", Artists: []string{"The Seatbelts"}}
+	f := &fakeLRCLIB{search: func(url.Values) (int, any) {
+		return http.StatusOK, []record{{ID: 1, TrackName: "Tank!", ArtistName: "The Seatbelts", Instrumental: true}}
+	}}
+	s, _ := newService(t, f)
+
+	if l, err := s.Find(t.Context(), song); err != nil || !l.Instrumental || l.Plain != "" {
+		t.Errorf("Find = %+v, %v, want an instrumental song", l, err)
+	}
+}
+
+func TestFindLooksUpSongsWithOnlyANativeTitle(t *testing.T) {
+	song := catalog.Song{ID: 1, Native: "残響散歌", Artists: []string{"Aimer"}}
+	f := &fakeLRCLIB{get: func(q url.Values) (int, any) {
+		if q.Get("track_name") != "残響散歌" {
+			t.Errorf("get(%v), want the native title", q)
+		}
+		return http.StatusOK, record{ID: 1, TrackName: "残響散歌", ArtistName: "Aimer", PlainLyrics: new("Lyrics")}
+	}}
+	s, _ := newService(t, f)
+
+	if l, err := s.Find(t.Context(), song); err != nil || l.Plain != "Lyrics" {
+		t.Errorf("Find = %+v, %v, want the lyrics", l, err)
+	}
+}
+
 func TestFindSearchesByNativeTitle(t *testing.T) {
 	song := catalog.Song{ID: 1, Title: "Uchuu no Fushigi", Native: "うちゅうのふしぎ", Artists: []string{"Mugendai Mewtype"}}
 	f := &fakeLRCLIB{search: func(q url.Values) (int, any) {

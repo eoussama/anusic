@@ -75,10 +75,11 @@ func words(s string) []string {
 	})
 }
 
-// stripBrackets removes bracketed parts, such as "(TV Size)" or "~Sono Saki
-// e~". A bracket that is never closed is kept, so "Ai~shiteru" stays whole.
+// stripBrackets removes bracketed parts, such as "(TV Size)", "~Sono Saki
+// e~", or the "〜" wave dashes of Japanese subtitles. A bracket that is never
+// closed is kept, so "Ai~shiteru" stays whole.
 func stripBrackets(s string) string {
-	pairs := map[rune]rune{'(': ')', '[': ']', '（': '）', '【': '】', '~': '~', '～': '～'}
+	pairs := map[rune]rune{'(': ')', '[': ']', '（': '）', '【': '】', '~': '~', '～': '～', '〜': '〜'}
 
 	var (
 		b       strings.Builder

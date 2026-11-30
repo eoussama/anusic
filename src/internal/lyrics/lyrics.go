@@ -86,7 +86,7 @@ type Service struct {
 func (s *Service) Find(ctx context.Context, song catalog.Song) (*Lyrics, error) {
 	// Without a performer, a title alone is too ambiguous to match, so such
 	// songs are never looked up.
-	if song.Title == "" || len(song.Artists) == 0 {
+	if cmp.Or(song.Title, song.Native) == "" || len(song.Artists) == 0 {
 		return nil, ErrNotFound
 	}
 
