@@ -50,22 +50,32 @@ func NewHandler(store *catalog.Store, opts Options) http.Handler {
 	s := &Server{store: store, info: opts.Info, staleAfter: opts.StaleAfter, logger: logger}
 
 	mux := http.NewServeMux()
-
-	mux.HandleFunc("GET /healthz", s.health)
-
-	mux.HandleFunc("GET /api", s.index)
-	mux.HandleFunc("GET /api/{$}", s.index)
-
-	mux.HandleFunc("GET /api/v1", s.v1Index)
-	mux.HandleFunc("GET /api/v1/{$}", s.v1Index)
-	mux.HandleFunc("GET /api/v1/anime", s.v1AnimeList)
-	mux.HandleFunc("GET /api/v1/anime/{$}", s.v1AnimeList)
-	mux.HandleFunc("GET /api/v1/anime/{id}", s.v1Anime)
-	mux.HandleFunc("GET /api/v1/anime/{id}/{$}", s.v1Anime)
-
+	for _, r := range s.routes() {
+		mux.HandleFunc("GET "+r.path, r.handler)
+		mux.HandleFunc("GET "+r.path+"/{$}", r.handler)
+	}
 	mux.HandleFunc("/", s.notFound)
 
 	return recoverer(logger, logRequests(logger, cors(mux)))
+}
+
+// route is a GET route of the API. Paths use the same {param} syntax as
+// OpenAPI, so they can be checked against docs/openapi.json.
+type route struct {
+	path    string
+	handler http.HandlerFunc
+}
+
+// routes lists every route of the API. Each one also answers with a trailing
+// slash.
+func (s *Server) routes() []route {
+	return []route{
+		{"/healthz", s.health},
+		{"/api", s.index},
+		{"/api/v1", s.v1Index},
+		{"/api/v1/anime", s.v1AnimeList},
+		{"/api/v1/anime/{id}", s.v1Anime},
+	}
 }
 
 // envelope is the response format shared by every API route.
