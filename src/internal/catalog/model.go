@@ -20,14 +20,33 @@ const DefaultCollection = "Original Japanese Version"
 
 // AnimeSummary is an anime without its themes, as listed by the v1 API.
 type AnimeSummary struct {
-	ID       int      `json:"id" doc:"MyAnimeList ID." example:"1"`
-	Name     string   `json:"name" doc:"Romaji title." example:"Cowboy Bebop"`
-	AltNames []string `json:"altNames,omitempty" doc:"Other titles, such as the English and Japanese ones. Omitted when there are none."`
-	Year     int      `json:"year" doc:"Release year." example:"1998"`
-	Slug     string   `json:"slug" doc:"AnimeThemes slug. Added in 0.2.0." example:"cowboy_bebop"`
-	Season   string   `json:"season,omitempty" doc:"Release season. Added in 0.2.0." enum:"WINTER,SPRING,SUMMER,FALL"`
-	Format   string   `json:"format,omitempty" doc:"Media format. Added in 0.2.0." enum:"TV,TV_SHORT,OVA,MOVIE,SPECIAL,ONA"`
-	Cover    string   `json:"cover,omitempty" doc:"Link to the cover art. Added in 0.2.0." format:"uri"`
+	ID         int      `json:"id" doc:"MyAnimeList ID." example:"1"`
+	Name       string   `json:"name" doc:"Romaji title." example:"Cowboy Bebop"`
+	AltNames   []string `json:"altNames,omitempty" doc:"Other titles, such as the English and Japanese ones. Omitted when there are none."`
+	Year       int      `json:"year" doc:"Release year." example:"1998"`
+	Slug       string   `json:"slug" doc:"AnimeThemes slug. Added in 0.2.0." example:"cowboy_bebop"`
+	Season     string   `json:"season,omitempty" doc:"Release season. Added in 0.2.0." enum:"WINTER,SPRING,SUMMER,FALL"`
+	Format     string   `json:"format,omitempty" doc:"Media format. Added in 0.2.0." enum:"TV,TV_SHORT,OVA,MOVIE,SPECIAL,ONA"`
+	Cover      string   `json:"cover,omitempty" doc:"Link to the cover art. Added in 0.2.0." format:"uri"`
+	Franchises []string `json:"franchises,omitempty" doc:"Slugs of the franchises the anime belongs to, sorted. Omitted when it belongs to none. Added in 0.2.0." example:"shingeki_no_kyojin"`
+}
+
+// FranchiseSummary is a franchise without its anime, as listed by the v1 API.
+type FranchiseSummary struct {
+	Slug       string `json:"slug" doc:"Identifier of the franchise, from AnimeThemes." example:"shingeki_no_kyojin"`
+	Name       string `json:"name" doc:"Romaji name of the franchise." example:"Shingeki no Kyojin"`
+	AnimeCount int    `json:"animeCount" doc:"Number of anime in the franchise." example:"5"`
+}
+
+// Franchise is a franchise, such as Gundam or Fate, and its anime.
+type Franchise struct {
+	FranchiseSummary
+	Anime []AnimeSummary `json:"anime" doc:"Anime of the franchise, from the oldest to the newest."`
+}
+
+// Summary returns the franchise without its anime, as listed by the v1 API.
+func (f *Franchise) Summary() FranchiseSummary {
+	return f.FranchiseSummary
 }
 
 // Anime is an anime, identified by its MyAnimeList ID, and its themes.

@@ -39,7 +39,7 @@ type Health struct {
 
 // Error describes why a request failed.
 type Error struct {
-	Name        string `json:"name" doc:"Machine-readable error name." enum:"AnimeNotFound,CatalogNotReady,RouteNotFound,InternalError"`
+	Name        string `json:"name" doc:"Machine-readable error name." enum:"AnimeNotFound,FranchiseNotFound,CatalogNotReady,RouteNotFound,InternalError"`
 	Description string `json:"description" doc:"Human-readable explanation."`
 }
 
@@ -136,6 +136,33 @@ func (s *Server) routes() []route {
 			responses: []response{
 				ok[catalog.Anime]("The anime and its themes."),
 				failure(http.StatusNotFound, "No anime has this MyAnimeList ID."),
+				notReady,
+			},
+		}},
+		{"/api/v1/franchises", s.v1FranchiseList, operation{
+			id:          "listFranchises",
+			tag:         tagFranchises,
+			summary:     "List franchises",
+			description: "Returns every franchise matching the search, sorted by name, without their anime. Without a search, every franchise is returned.",
+			params: []param{
+				{"name", "query", "Words that must all appear, in order and regardless of case, in the name of a franchise or in the name or one of the alternative names of one of its anime. Searching for a crossover anime returns every franchise it belongs to.", "titan"},
+			},
+			responses: []response{
+				ok[[]catalog.FranchiseSummary]("The matching franchises. The list is empty when nothing matches."),
+				notReady,
+			},
+		}},
+		{"/api/v1/franchises/{slug}", s.v1Franchise, operation{
+			id:          "getFranchise",
+			tag:         tagFranchises,
+			summary:     "Get a franchise",
+			description: "Returns a franchise and its anime, from the oldest to the newest. Franchises come from AnimeThemes series.",
+			params: []param{
+				{"slug", "path", "Slug of the franchise.", "shingeki_no_kyojin"},
+			},
+			responses: []response{
+				ok[catalog.Franchise]("The franchise and its anime."),
+				failure(http.StatusNotFound, "No franchise has this slug."),
 				notReady,
 			},
 		}},
@@ -271,6 +298,38 @@ func (s *Server) v1Anime(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.ok(w, anime)
+}
+
+func (s *Server) v1FranchiseList(w http.ResponseWriter, r *http.Request) {
+	c, ok := s.catalog(w)
+	if !ok {
+		return
+	}
+
+	matches := c.FilterFranchises(r.URL.Query().Get("name"))
+
+	list := make([]catalog.FranchiseSummary, 0, len(matches))
+	for _, f := range matches {
+		list = append(list, f.Summary())
+	}
+
+	s.ok(w, list)
+}
+
+func (s *Server) v1Franchise(w http.ResponseWriter, r *http.Request) {
+	c, ok := s.catalog(w)
+	if !ok {
+		return
+	}
+
+	slug := r.PathValue("slug")
+	franchise, found := c.Franchise(slug)
+	if !found {
+		s.fail(w, http.StatusNotFound, "FranchiseNotFound", "Slug "+strconv.Quote(slug)+" does not match any franchise")
+		return
+	}
+
+	s.ok(w, franchise)
 }
 
 func (s *Server) notFound(w http.ResponseWriter, r *http.Request) {

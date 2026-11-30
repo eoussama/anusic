@@ -61,7 +61,7 @@ func (s *Syncer) Restore() (time.Duration, bool) {
 
 	c := Build(snap.Anime, snap.SyncedAt)
 	s.Store.Set(c)
-	s.Logger.Info("catalog restored from snapshot", "anime", c.Len(), "syncedAt", snap.SyncedAt)
+	s.Logger.Info("catalog restored from snapshot", "anime", c.Len(), "franchises", c.FranchiseCount(), "syncedAt", snap.SyncedAt)
 	return time.Since(snap.SyncedAt), true
 }
 
@@ -116,8 +116,8 @@ func (s *Syncer) Sync(ctx context.Context) error {
 		return fmt.Errorf("upstream returned %d anime, less than half of the current %d; refusing to replace the catalog", len(anime), current.Len())
 	}
 
-	if n := truncatedVideos(anime); n > 0 {
-		s.Logger.Warn("some theme entries have more videos than fetched", "entries", n)
+	if videos, series := truncated(anime); videos > 0 || series > 0 {
+		s.Logger.Warn("some lists were longer than fetched", "entriesWithMoreVideos", videos, "animeWithMoreSeries", series)
 	}
 
 	syncedAt := time.Now().UTC()
@@ -128,23 +128,26 @@ func (s *Syncer) Sync(ctx context.Context) error {
 		s.Logger.Error("could not persist the snapshot", "path", s.Path, "error", err)
 	}
 
-	s.Logger.Info("sync finished", "anime", c.Len(), "skipped", c.Skipped(), "took", time.Since(start).Round(time.Millisecond).String())
+	s.Logger.Info("sync finished", "anime", c.Len(), "franchises", c.FranchiseCount(), "skipped", c.Skipped(), "took", time.Since(start).Round(time.Millisecond).String())
 	return nil
 }
 
-// truncatedVideos counts entries whose videos did not fit in a single page.
-func truncatedVideos(anime []animethemes.Anime) int {
-	n := 0
+// truncated counts the theme entries whose videos, and the anime whose
+// series, did not fit in a single page.
+func truncated(anime []animethemes.Anime) (videos, series int) {
 	for _, a := range anime {
+		if a.Series.PageInfo.HasNextPage {
+			series++
+		}
 		for _, t := range a.Themes {
 			for _, e := range t.Entries {
 				if e.Videos.PageInfo.HasNextPage {
-					n++
+					videos++
 				}
 			}
 		}
 	}
-	return n
+	return videos, series
 }
 
 // sleep waits for d or until ctx is done.

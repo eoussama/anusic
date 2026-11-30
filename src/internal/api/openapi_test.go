@@ -102,7 +102,12 @@ func TestOpenAPIDocumentsEveryRoute(t *testing.T) {
 func TestOpenAPIDescribesEveryResponse(t *testing.T) {
 	doc := generate(t, SpecOptions{})
 
-	type request struct{ path, target string }
+	// Each route is requested with the examples of its parameters, which the
+	// test store must be able to answer, plus a few failing requests.
+	type request struct {
+		path, target string
+		example      bool
+	}
 	var requests []request
 	for _, r := range (&Server{}).routes() {
 		target := r.path
@@ -111,11 +116,13 @@ func TestOpenAPIDescribesEveryResponse(t *testing.T) {
 				target = strings.ReplaceAll(target, "{"+p.name+"}", fmt.Sprint(p.example))
 			}
 		}
-		requests = append(requests, request{r.path, target})
+		requests = append(requests, request{r.path, target, true})
 	}
 	requests = append(requests,
-		request{"/api/v1/anime/{id}", "/api/v1/anime/999999"},
-		request{"/api/v1/anime", "/api/v1/anime?name=titan&year=2013"},
+		request{"/api/v1/anime/{id}", "/api/v1/anime/999999", false},
+		request{"/api/v1/anime", "/api/v1/anime?name=titan&year=2013", false},
+		request{"/api/v1/franchises/{slug}", "/api/v1/franchises/unknown", false},
+		request{"/api/v1/franchises", "/api/v1/franchises?name=titan", false},
 	)
 
 	for name, store := range map[string]*catalog.Store{"ready": testStore(), "not ready": {}} {
@@ -126,6 +133,9 @@ func TestOpenAPIDescribesEveryResponse(t *testing.T) {
 			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, req.target, nil))
 
 			where := fmt.Sprintf("%s: GET %s (%d)", name, req.target, rec.Code)
+			if name == "ready" && req.example && rec.Code != http.StatusOK {
+				t.Errorf("%s: the documented example must succeed", where)
+			}
 			schema, ok := doc.get("paths", req.path, "get", "responses", strconv.Itoa(rec.Code), "content", "application/json", "schema").(map[string]any)
 			if !ok {
 				t.Errorf("%s: the status is not documented", where)

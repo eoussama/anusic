@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -25,6 +26,7 @@ func testStoreSyncedAt(syncedAt time.Time) *catalog.Store {
 			ID: 1, Slug: "cowboy_bebop", Year: 1998,
 			Title:     animethemes.Title{Romaji: "Cowboy Bebop"},
 			Resources: []animethemes.Resource{{Site: "MAL", ExternalID: intPtr(1)}},
+			Series:    series("cowboy_bebop", "Cowboy Bebop"),
 			Themes: []animethemes.Theme{{
 				ID: 10, Type: "OP",
 				Song:    &animethemes.Song{Title: animethemes.SongTitle{Romaji: "Tank!"}},
@@ -35,9 +37,14 @@ func testStoreSyncedAt(syncedAt time.Time) *catalog.Store {
 			ID: 2, Slug: "shingeki_no_kyojin", Year: 2013,
 			Title:     animethemes.Title{Romaji: "Shingeki no Kyojin", English: "Attack on Titan"},
 			Resources: []animethemes.Resource{{Site: "MAL", ExternalID: intPtr(16498)}},
+			Series:    series("shingeki_no_kyojin", "Shingeki no Kyojin"),
 		},
 	}, syncedAt))
 	return store
+}
+
+func series(slug, name string) animethemes.SeriesConnection {
+	return animethemes.SeriesConnection{Nodes: []animethemes.Series{{Slug: slug, Title: animethemes.SeriesTitle{Romaji: name}}}}
 }
 
 type result struct {
@@ -150,12 +157,78 @@ func TestAnime(t *testing.T) {
 	}
 }
 
+func TestFranchiseList(t *testing.T) {
+	h := newHandler(testStore())
+
+	tests := []struct {
+		target string
+		want   []string
+	}{
+		{"/api/v1/franchises", []string{"cowboy_bebop", "shingeki_no_kyojin"}},
+		{"/api/v1/franchises/", []string{"cowboy_bebop", "shingeki_no_kyojin"}},
+		{"/api/v1/franchises?name=attack+titan", []string{"shingeki_no_kyojin"}},
+		{"/api/v1/franchises?name=nothing", []string{}},
+	}
+
+	for _, tt := range tests {
+		rec, res := get(t, h, tt.target)
+		if rec.Code != http.StatusOK {
+			t.Errorf("GET %s = %d", tt.target, rec.Code)
+			continue
+		}
+
+		var list []map[string]any
+		if err := json.Unmarshal(res.Data, &list); err != nil {
+			t.Fatalf("GET %s: %v", tt.target, err)
+		}
+
+		slugs := []string{}
+		for _, f := range list {
+			slugs = append(slugs, f["slug"].(string))
+			if _, ok := f["anime"]; ok {
+				t.Errorf("GET %s: the list includes the anime", tt.target)
+			}
+		}
+		if fmt.Sprint(slugs) != fmt.Sprint(tt.want) {
+			t.Errorf("GET %s = %q, want %q", tt.target, slugs, tt.want)
+		}
+	}
+}
+
+func TestFranchise(t *testing.T) {
+	h := newHandler(testStore())
+
+	rec, res := get(t, h, "/api/v1/franchises/shingeki_no_kyojin")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET = %d", rec.Code)
+	}
+
+	var franchise catalog.Franchise
+	if err := json.Unmarshal(res.Data, &franchise); err != nil {
+		t.Fatal(err)
+	}
+	if franchise.Name != "Shingeki no Kyojin" || franchise.AnimeCount != 1 || len(franchise.Anime) != 1 || franchise.Anime[0].ID != 16498 {
+		t.Errorf("franchise = %+v", franchise)
+	}
+
+	// Anime point back to their franchises.
+	_, res = get(t, h, "/api/v1/anime/16498")
+	var anime catalog.Anime
+	if err := json.Unmarshal(res.Data, &anime); err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(anime.Franchises) != "[shingeki_no_kyojin]" {
+		t.Errorf("franchises = %q, want [shingeki_no_kyojin]", anime.Franchises)
+	}
+}
+
 func TestNotFound(t *testing.T) {
 	h := newHandler(testStore())
 
 	tests := []struct{ target, name string }{
 		{"/api/v1/anime/999", "AnimeNotFound"},
 		{"/api/v1/anime/abc", "AnimeNotFound"},
+		{"/api/v1/franchises/unknown", "FranchiseNotFound"},
 		{"/api/v1/logs", "RouteNotFound"},
 		{"/nope", "RouteNotFound"},
 	}

@@ -11,9 +11,10 @@ import (
 	"github.com/eoussama/anusic/src/internal/animethemes"
 )
 
-// snapshotVersion is bumped whenever the snapshot format changes in a way
-// that older snapshots can no longer be read.
-const snapshotVersion = 1
+// snapshotVersion is bumped whenever the snapshot format changes, so older
+// snapshots are discarded and a full sync fetches the missing data. Version 2
+// added series, which make up franchises.
+const snapshotVersion = 2
 
 // Snapshot is the raw AnimeThemes data persisted on disk, so the catalog
 // survives restarts and upstream outages.

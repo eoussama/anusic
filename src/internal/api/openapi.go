@@ -81,6 +81,7 @@ func OpenAPI(opts SpecOptions) ([]byte, error) {
 		member{"security", []any{}},
 		member{"tags", []any{
 			object{{"name", tagAnime}, {"description", "Anime and their themes."}},
+			object{{"name", tagFranchises}, {"description", "Franchises, such as Gundam or Fate, and their anime."}},
 			object{{"name", tagService}, {"description", "Information about the running service."}},
 		}},
 		member{"paths", paths},
@@ -95,8 +96,9 @@ const repository = "https://github.com/eoussama/anusic"
 
 // Operation tags.
 const (
-	tagAnime   = "Anime"
-	tagService = "Service"
+	tagAnime      = "Anime"
+	tagFranchises = "Franchises"
+	tagService    = "Service"
 )
 
 // operation documents a route.

@@ -8,16 +8,35 @@ package animethemes
 
 // Anime is an anime entry and all of its themes.
 type Anime struct {
-	ID        int        `json:"id"`
-	Slug      string     `json:"slug"`
-	Year      int        `json:"year"`
-	Season    string     `json:"season"`
-	Format    string     `json:"format"`
-	Title     Title      `json:"title"`
-	Synonyms  []Synonym  `json:"synonyms"`
-	Resources []Resource `json:"resourcesV2"`
-	Images    []Image    `json:"imagesV2"`
-	Themes    []Theme    `json:"themes"`
+	ID        int              `json:"id"`
+	Slug      string           `json:"slug"`
+	Year      int              `json:"year"`
+	Season    string           `json:"season"`
+	Format    string           `json:"format"`
+	Title     Title            `json:"title"`
+	Synonyms  []Synonym        `json:"synonyms"`
+	Resources []Resource       `json:"resourcesV2"`
+	Images    []Image          `json:"imagesV2"`
+	Series    SeriesConnection `json:"series"`
+	Themes    []Theme          `json:"themes"`
+}
+
+// SeriesConnection is the paginated list of series an anime belongs to.
+type SeriesConnection struct {
+	PageInfo PageInfo `json:"pageInfo"`
+	Nodes    []Series `json:"nodes"`
+}
+
+// Series is a franchise, such as Gundam or Fate.
+type Series struct {
+	ID    int         `json:"id"`
+	Slug  string      `json:"slug"`
+	Title SeriesTitle `json:"title"`
+}
+
+// SeriesTitle holds the titles of a series.
+type SeriesTitle struct {
+	Romaji string `json:"romaji"`
 }
 
 // Title holds the titles of an anime.

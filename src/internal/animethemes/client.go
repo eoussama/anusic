@@ -34,6 +34,10 @@ const syncQuery = `query Sync($first: Int!, $after: String) {
       synonyms { text }
       resourcesV2 { site externalId link }
       imagesV2 { facet link }
+      series {
+        pageInfo { hasNextPage }
+        nodes { id slug title { romaji } }
+      }
       themes {
         id type sequence slug
         group { name slug }

@@ -188,6 +188,90 @@ func TestSummaryMatchesTheAnime(t *testing.T) {
 	}
 }
 
+func franchiseNames(franchises []*Franchise) []string {
+	var out []string
+	for _, f := range franchises {
+		out = append(out, f.Name)
+	}
+	return out
+}
+
+func TestBuildGroupsAnimeIntoFranchises(t *testing.T) {
+	c := Build(fixture(), time.Time{})
+
+	// Rick and Morty's franchise is left out, since its only anime is.
+	if c.FranchiseCount() != 4 {
+		t.Fatalf("FranchiseCount = %d, want 4", c.FranchiseCount())
+	}
+	for _, slug := range []string{"rick_and_morty", "unknown"} {
+		if _, ok := c.Franchise(slug); ok {
+			t.Errorf("Franchise(%q) found a franchise", slug)
+		}
+	}
+
+	f, ok := c.Franchise("studio_crossover")
+	if !ok {
+		t.Fatal("Franchise(studio_crossover) found nothing")
+	}
+	if f.Name != "Studio Crossover" || f.AnimeCount != 2 || len(f.Anime) != 2 {
+		t.Fatalf("franchise = %+v, want Studio Crossover with 2 anime", f.Summary())
+	}
+
+	// Anime are sorted from the oldest, and carry their complete franchises.
+	if f.Anime[0].Name != "Cowboy Bebop" || f.Anime[1].Name != "Shingeki no Kyojin" {
+		t.Errorf("anime = %q, %q, want Cowboy Bebop then Shingeki no Kyojin", f.Anime[0].Name, f.Anime[1].Name)
+	}
+	if !slices.Equal(f.Anime[0].Franchises, []string{"cowboy_bebop", "studio_crossover"}) {
+		t.Errorf("listed franchises = %q, want both of Cowboy Bebop's", f.Anime[0].Franchises)
+	}
+}
+
+func TestBuildLinksAnimeToTheirFranchises(t *testing.T) {
+	c := Build(fixture(), time.Time{})
+
+	for id, want := range map[int][]string{
+		1:     {"cowboy_bebop", "studio_crossover"},
+		16498: {"shingeki_no_kyojin", "studio_crossover"},
+		55357: {"bocchi_the_rock"}, // Both merged parts belong to it.
+		57820: nil,
+	} {
+		a, _ := c.Get(id)
+		if !slices.Equal(a.Franchises, want) {
+			t.Errorf("Get(%d).Franchises = %q, want %q", id, a.Franchises, want)
+		}
+	}
+
+	// The two merged parts make a single anime in their franchise.
+	if f, _ := c.Franchise("bocchi_the_rock"); f.AnimeCount != 1 || len(f.Anime) != 1 {
+		t.Errorf("bocchi_the_rock has %d anime, want 1", f.AnimeCount)
+	}
+}
+
+func TestFilterFranchises(t *testing.T) {
+	c := Build(fixture(), time.Time{})
+
+	tests := []struct {
+		name, query string
+		want        []string
+	}{
+		{"everything", "", []string{"Bocchi the Rock!", "Cowboy Bebop", "Shingeki no Kyojin", "Studio Crossover"}},
+		{"franchise name", "studio", []string{"Studio Crossover"}},
+		{"case-insensitive", "BEBOP", []string{"Cowboy Bebop", "Studio Crossover"}},
+		{"alternative name of an anime", "attack titan", []string{"Shingeki no Kyojin", "Studio Crossover"}},
+		{"name of a merged part", "re:re:", []string{"Bocchi the Rock!"}},
+		{"franchise left out", "rick", nil},
+		{"no match", "nothing", nil},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := franchiseNames(c.FilterFranchises(tt.query)); !slices.Equal(got, tt.want) {
+				t.Errorf("FilterFranchises(%q) = %q, want %q", tt.query, got, tt.want)
+			}
+		})
+	}
+}
+
 func must[T any](v T, err error) T {
 	if err != nil {
 		panic(err)

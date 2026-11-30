@@ -38,6 +38,9 @@ Errors carry a name and a description instead of data:
 | `GET /api/v1/anime?year=2003,2017` | Anime released in any of the given years. |
 | `GET /api/v1/anime?name=titan&year=2013,2019` | Both filters combined. |
 | `GET /api/v1/anime/:id` | An anime and its themes, by [MyAnimeList](https://myanimelist.net) ID. |
+| `GET /api/v1/franchises` | All franchises, without their anime. |
+| `GET /api/v1/franchises?name=titan` | Franchises whose name, or the name of one of their anime, contains all the given words, in order. |
+| `GET /api/v1/franchises/:slug` | A franchise and its anime, such as `/api/v1/franchises/gundam`. |
 | `GET /api/openapi.json` | The OpenAPI 3.1 document of the API. |
 | `GET /healthz` | Health check, with the size, age, and staleness of the catalog. |
 
@@ -67,6 +70,7 @@ The status code stays `200` either way, since a stale catalog is still served. T
   "season": "SPRING",
   "format": "TV",
   "cover": "https://...",
+  "franchises": ["cowboy_bebop"],
   "collections": [
     {
       "name": "Original Japanese Version",
@@ -101,8 +105,37 @@ The status code stays `200` either way, since a stale catalog is still served. T
 
 - `type` is `0` for openings, `1` for endings, and `2` for insert songs.
 - `collections` group themes by release, such as an English version. Themes of the original release are in the `Original Japanese Version` collection.
-- `slug`, `season`, `format`, `cover`, `artists`, and `audio` were added in 0.2.0. Every other field is unchanged from 0.1.0.
+- `franchises` lists the slugs of the franchises the anime belongs to, if any.
+- `slug`, `season`, `format`, `cover`, `franchises`, `artists`, and `audio` were added in 0.2.0. Every other field is unchanged from 0.1.0.
 - Anime are identified by their MyAnimeList ID. When AnimeThemes splits a MyAnimeList entry in several parts, they are merged into one anime. The handful of anime that are not on MyAnimeList are left out.
+
+### Franchises
+
+Franchises, such as Gundam or Fate, group related anime. They come from AnimeThemes series, and are identified by their slug.
+
+```json
+{
+  "slug": "shingeki_no_kyojin",
+  "name": "Shingeki no Kyojin",
+  "animeCount": 14,
+  "anime": [
+    {
+      "id": 16498,
+      "name": "Shingeki no Kyojin",
+      "altNames": ["Attack on Titan", "進撃の巨人"],
+      "year": 2013,
+      "slug": "shingeki_no_kyojin",
+      "season": "SPRING",
+      "format": "TV",
+      "cover": "https://...",
+      "franchises": ["shingeki_no_kyojin"]
+    }
+  ]
+}
+```
+
+- `anime` lists the anime of the franchise, from the oldest to the newest, in the same form as `GET /api/v1/anime`. Only the first of the 14 is shown above. The list of franchises omits it.
+- Searching with `name` also matches the names of a franchise's anime, so `?name=attack on titan` finds `shingeki_no_kyojin`. Searching for a crossover anime, such as Isekai Quartet, returns every franchise it belongs to.
 
 ## Configuration
 
