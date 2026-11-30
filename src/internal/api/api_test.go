@@ -395,6 +395,9 @@ func TestCORS(t *testing.T) {
 	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "*" {
 		t.Errorf("Access-Control-Allow-Origin = %q, want *", got)
 	}
+	if got := rec.Header().Get("Access-Control-Expose-Headers"); got != "Retry-After" {
+		t.Errorf("Access-Control-Expose-Headers = %q, want Retry-After", got)
+	}
 
 	req := httptest.NewRequest(http.MethodOptions, "/api/v1/anime", nil)
 	req.Header.Set("Origin", "https://example.com")

@@ -11,6 +11,8 @@ func cors(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Access-Control-Allow-Origin", "*")
+		// Browsers hide headers outside a short safelist from scripts.
+		h.Set("Access-Control-Expose-Headers", "Retry-After")
 		h.Set("X-Content-Type-Options", "nosniff")
 
 		if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" {
