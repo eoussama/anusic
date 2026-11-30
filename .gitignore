@@ -29,3 +29,6 @@ Thumbs.db
 .idea/
 .vscode/
 *.swp
+
+# Generated from the code by go run ./src/cmd/openapi
+docs/openapi.json

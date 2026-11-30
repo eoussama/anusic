@@ -1,11 +1,14 @@
 name: Docs
 
-# Publishes the API reference in docs/ to GitHub Pages whenever it changes on
-# master. It can also be run by hand from the Actions tab.
+# Publishes the API reference to GitHub Pages whenever the code or the page
+# changes on master. The OpenAPI document is generated from the code. It can
+# also be run by hand from the Actions tab.
 on:
   push:
     branches: [master]
     paths:
+      - src/**
+      - go.mod
       - docs/**
       - .github/workflows/docs.yml
   workflow_dispatch:
@@ -25,12 +28,23 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Tags are needed to version the document.
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.mod
+
+      - name: Generate the OpenAPI document
+        run: go run ./src/cmd/openapi -release "$(git describe --tags --always)" -server http://localhost:8000 -o docs/openapi.json
 
       - uses: actions/setup-node@v7
         with:
           node-version: lts/*
 
-      - name: Lint the OpenAPI spec
+      - name: Lint the OpenAPI document
         run: npx --yes @redocly/cli@2.78.0 lint docs/openapi.json
 
       - uses: actions/configure-pages@v6

@@ -44,11 +44,19 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.mod
+
+      - name: Generate the OpenAPI document
+        run: go run ./src/cmd/openapi -release ci -o docs/openapi.json
+
       - uses: actions/setup-node@v7
         with:
           node-version: lts/*
 
-      - name: Lint the OpenAPI spec
+      - name: Lint the OpenAPI document
         run: npx --yes @redocly/cli@2.78.0 lint docs/openapi.json
 
   image:
