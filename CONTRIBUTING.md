@@ -41,12 +41,24 @@ We have a [Code of Conduct](CODE_OF_CONDUCT.md) that we expect all contributors 
 
 ## API Reference
 
-The API is described in [`docs/openapi.json`](docs/openapi.json), an OpenAPI 3.1 document rendered by [Scalar](https://scalar.com) in [`docs/index.html`](docs/index.html). Every push to `master` that changes `docs/` publishes it to GitHub Pages.
+The OpenAPI 3.1 document of the API is generated from the code, so there is no spec to edit by hand:
 
-- Update the spec in the same pull request as any API change. The tests in [`openapi_test.go`](src/internal/api/openapi_test.go) fail when routes, status codes, or fields drift from it, and CI lints it with [Redocly](https://redocly.com/docs/cli).
-- To preview the reference, serve `docs/` with any static file server, such as `python3 -m http.server -d docs 8080`, then open http://localhost:8080. Opening `index.html` directly from disk does not work.
-- Bump `info.version` in the spec with each release.
-- Scalar is pinned to an exact version with an integrity hash. To upgrade it, change the version in `docs/index.html` and replace the `integrity` value with the output of:
+- Routes are documented in the route table of [`api.go`](src/internal/api/api.go): summary, description, parameters, and responses.
+- Response fields are documented with struct tags on their Go types, such as the models in [`model.go`](src/internal/catalog/model.go): `doc` for the description, plus `example`, `enum`, and `format`. Fields without `omitempty` are documented as required.
+- The tests in [`openapi_test.go`](src/internal/api/openapi_test.go) send a request to every route and check that each status and body matches the document. CI also lints it with [Redocly](https://redocly.com/docs/cli).
+
+A running instance serves the document at `/api/openapi.json`. Every push to `master` that changes `src/` or `docs/` regenerates it, versioned after the latest tag, and publishes the reference to GitHub Pages, rendered by [Scalar](https://scalar.com) in [`docs/index.html`](docs/index.html).
+
+To preview the reference locally, generate the document, then serve `docs/` with any static file server:
+
+```bash
+go run ./src/cmd/openapi -server http://localhost:8000 -o docs/openapi.json
+python3 -m http.server -d docs 8080
+```
+
+Then open http://localhost:8080. Opening `index.html` directly from disk does not work.
+
+Scalar is pinned to an exact version with an integrity hash. To upgrade it, change the version in `docs/index.html` and replace the `integrity` value with the output of:
 
   ```bash
   curl -s https://cdn.jsdelivr.net/npm/@scalar/api-reference@<version>/dist/browser/standalone.js | openssl dgst -sha384 -binary | openssl base64 -A
@@ -85,6 +97,6 @@ The API is described in [`docs/openapi.json`](docs/openapi.json), an OpenAPI 3.1
 - Link the issue your pull request addresses, if any.
 - Keep pull requests small and focused; split unrelated changes into separate pull requests.
 - Keep the v1 API backward compatible: add fields, but do not rename or remove them.
-- Update the [API reference](#api-reference) when you change the API.
+- Document the routes and fields you add, as described in [API Reference](#api-reference).
 - Update the documentation when your change affects behavior or usage.
 - Be responsive to review feedback.

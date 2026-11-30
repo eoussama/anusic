@@ -16,7 +16,7 @@ The catalog comes from [AnimeThemes](https://animethemes.moe), the community-mai
 
 ## API
 
-The full API reference, with an interactive console, is published at **[ouss.es/anusic](https://ouss.es/anusic/)**. It is generated from the [OpenAPI spec](docs/openapi.json) on every change.
+The full API reference, with an interactive console, is published at **[ouss.es/anusic](https://ouss.es/anusic/)**. Its OpenAPI document is generated from the code, so it always matches what the server does, and every running instance serves it at `/api/openapi.json`.
 
 Every response is wrapped in the same envelope:
 
@@ -38,6 +38,7 @@ Errors carry a name and a description instead of data:
 | `GET /api/v1/anime?year=2003,2017` | Anime released in any of the given years. |
 | `GET /api/v1/anime?name=titan&year=2013,2019` | Both filters combined. |
 | `GET /api/v1/anime/:id` | An anime and its themes, by [MyAnimeList](https://myanimelist.net) ID. |
+| `GET /api/openapi.json` | The OpenAPI 3.1 document of the API. |
 | `GET /healthz` | Health check, with the size, age, and staleness of the catalog. |
 
 Until the first sync completes, anime routes answer with `503 CatalogNotReady`.
