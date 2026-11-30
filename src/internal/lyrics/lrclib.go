@@ -60,15 +60,17 @@ func (r *record) rank() int {
 // The song has a title, romaji or native, and at least one performer.
 //
 // Lyrics end the lookup. A record marking the song as instrumental does not,
-// in case another record has lyrics: it is only kept if none does.
+// in case another record has lyrics: it is only kept if none does. For the
+// same reason, a failed search fails the lookup even with such a record.
+//
+// A failed exact match does not stop the searches, but if they find nothing,
+// the lookup fails with its error rather than reporting a miss: only the
+// exact match makes LRCLIB look elsewhere, so the miss would not be certain.
 func (s *Service) lookup(ctx context.Context, song catalog.Song) (*record, error) {
 	title := cmp.Or(song.Title, song.Native)
 	artist := song.Artists[0]
 
-	exact, err := s.get(ctx, title, artist)
-	if err != nil {
-		return nil, err
-	}
+	exact, exactErr := s.get(ctx, title, artist)
 	var found *record
 	if exact.rank() > rankNothing && matches(song, exact) {
 		found = exact
@@ -91,6 +93,9 @@ func (s *Service) lookup(ctx context.Context, song catalog.Song) (*record, error
 		}
 	}
 
+	if found == nil && exactErr != nil {
+		return nil, exactErr
+	}
 	return found, nil
 }
 

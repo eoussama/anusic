@@ -113,6 +113,18 @@ func TestFindSearchesWhenThereIsNoExactMatch(t *testing.T) {
 	}
 }
 
+func TestFindSearchesWhenTheExactMatchFails(t *testing.T) {
+	f := &fakeLRCLIB{
+		get:    func(url.Values) (int, any) { return http.StatusInternalServerError, nil },
+		search: func(url.Values) (int, any) { return http.StatusOK, []record{gurenRecord} },
+	}
+	s, _ := newService(t, f)
+
+	if l, err := s.Find(t.Context(), gurenNoYumiya); err != nil || l.Plain != "Lyrics" {
+		t.Errorf("Find = %+v, %v, want the lyrics found by searching", l, err)
+	}
+}
+
 func TestFindNeverServesAnInstrumentalVersion(t *testing.T) {
 	instrumental := record{ID: 2, TrackName: "Guren no Yumiya (Instrumental)", ArtistName: "Linked Horizon", Instrumental: true}
 	f := &fakeLRCLIB{
@@ -214,16 +226,20 @@ func TestFindRejectsOtherSongsAndCachesTheMiss(t *testing.T) {
 }
 
 func TestFindDoesNotCacheFailures(t *testing.T) {
+	// The searches find nothing, but the exact match failed, so the song may
+	// still have lyrics.
 	f := &fakeLRCLIB{get: func(url.Values) (int, any) { return http.StatusTooManyRequests, nil }}
 	s, _ := newService(t, f)
 
-	for range 2 {
+	var calls [2]int32
+	for i := range calls {
 		if _, err := s.Find(t.Context(), gurenNoYumiya); !errors.Is(err, ErrUnavailable) {
 			t.Fatalf("err = %v, want ErrUnavailable", err)
 		}
+		calls[i] = f.calls.Load()
 	}
-	if f.calls.Load() != 2 {
-		t.Errorf("calls = %d, want LRCLIB to be asked each time", f.calls.Load())
+	if calls[1] != 2*calls[0] {
+		t.Errorf("calls = %v, want LRCLIB to be asked again", calls)
 	}
 	if _, err := os.Stat(s.path(gurenNoYumiya.ID)); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("a failure was cached: %v", err)
