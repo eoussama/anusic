@@ -1,0 +1,8 @@
+# Configures `redocly lint`, which checks the generated OpenAPI document in CI.
+extends:
+  - recommended
+
+rules:
+  # Routes such as /api, /healthz, and the unfiltered lists cannot answer with
+  # a 4xx status, so they have none to document.
+  operation-4xx-response: off
