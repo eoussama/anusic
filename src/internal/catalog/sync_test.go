@@ -191,21 +191,39 @@ func TestRunSyncsWhenSnapshotIsStale(t *testing.T) {
 	}
 }
 
-func TestRunRefreshesSnapshotsOfAnOlderQuery(t *testing.T) {
-	f := &fakeFetcher{anime: fixture()}
-	s := newSyncer(t, f) // Periodic syncs are disabled.
+// writeSnapshotWithoutQuery writes a fresh snapshot in the layout used before
+// snapshots recorded their sync query.
+func writeSnapshotWithoutQuery(t *testing.T, path string) {
+	t.Helper()
 
-	// A fresh snapshot, but fetched by an older sync query.
-	raw, err := json.Marshal(Snapshot{Version: snapshotVersion, Query: "older", SyncedAt: time.Now(), Anime: fixture()})
+	raw, err := json.Marshal(map[string]any{"version": 1, "syncedAt": time.Now(), "source": "test", "anime": fixture()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Dir(s.Path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(s.Path, raw, 0o644); err != nil {
+	if err := os.WriteFile(path, raw, 0o644); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestRestoreServesSnapshotsOfAnOlderQuery(t *testing.T) {
+	s := newSyncer(t, &fakeFetcher{})
+	writeSnapshotWithoutQuery(t, s.Path)
+
+	if age, ok := s.Restore(); !ok || age != outdated {
+		t.Errorf("Restore = %v, %v, want an outdated snapshot", age, ok)
+	}
+	if c := s.Store.Catalog(); c == nil || c.Len() != 4 {
+		t.Error("the snapshot is not served")
+	}
+}
+
+func TestRunRefreshesSnapshotsOfAnOlderQuery(t *testing.T) {
+	f := &fakeFetcher{anime: fixture()}
+	s := newSyncer(t, f) // Periodic syncs are disabled.
+	writeSnapshotWithoutQuery(t, s.Path)
 
 	done := make(chan struct{})
 	go func() {

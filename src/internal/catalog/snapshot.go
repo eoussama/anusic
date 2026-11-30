@@ -14,8 +14,9 @@ import (
 // snapshotVersion is bumped whenever the layout of the snapshot file changes
 // in a way older files cannot be read with. Changes to the data fetched from
 // AnimeThemes do not need it: the query hash recorded in each snapshot tells
-// them apart.
-const snapshotVersion = 3
+// them apart, so snapshots of an older query are still served until a sync
+// replaces them.
+const snapshotVersion = 1
 
 // Snapshot is the raw AnimeThemes data persisted on disk, so the catalog
 // survives restarts and upstream outages.
