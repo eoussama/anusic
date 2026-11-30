@@ -18,11 +18,18 @@ func TestLoadDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg != defaults {
-		t.Errorf("got %+v, want the defaults", cfg)
+
+	want := defaults
+	want.StaleAfter = 48 * time.Hour // Twice the sync interval.
+	if cfg != want {
+		t.Errorf("got %+v, want %+v", cfg, want)
 	}
+
 	if got := cfg.SnapshotPath(); got != filepath.Join("data", "catalog.json") {
 		t.Errorf("SnapshotPath = %q", got)
+	}
+	if got := cfg.LyricsDir(); got != filepath.Join("data", "lyrics") {
+		t.Errorf("LyricsDir = %q", got)
 	}
 }
 
@@ -53,20 +60,20 @@ func TestLoadDisablesPeriodicSync(t *testing.T) {
 }
 
 func TestLoadStaleAfter(t *testing.T) {
-	withThreshold := defaults
-	withThreshold.StaleAfter = 48 * time.Hour
-
 	for _, tt := range []struct {
 		vars map[string]string
 		want time.Duration
 	}{
+		// By default, the threshold follows the sync interval.
 		{nil, 48 * time.Hour},
+		{map[string]string{"ANUSIC_SYNC_INTERVAL": "72h"}, 144 * time.Hour},
+		{map[string]string{"ANUSIC_SYNC_INTERVAL": "0"}, 0},
 		{map[string]string{"ANUSIC_STALE_AFTER": "0"}, 0},
 		{map[string]string{"ANUSIC_STALE_AFTER": "36h"}, 36 * time.Hour},
 		// Without periodic syncs, any threshold is allowed.
 		{map[string]string{"ANUSIC_SYNC_INTERVAL": "0", "ANUSIC_STALE_AFTER": "1h"}, time.Hour},
 	} {
-		cfg, err := Load(env(tt.vars), withThreshold)
+		cfg, err := Load(env(tt.vars), defaults)
 		if err != nil || cfg.StaleAfter != tt.want {
 			t.Errorf("Load(%v) = %v, %v, want %v", tt.vars, cfg.StaleAfter, err, tt.want)
 		}

@@ -26,7 +26,8 @@ type Config struct {
 	SyncInterval time.Duration
 
 	// StaleAfter is the age after which the catalog is reported as stale by
-	// the health check. Zero disables the check.
+	// the health check. Zero disables the check. When not configured, it is
+	// twice SyncInterval, so the catalog is stale once it misses a sync.
 	StaleAfter time.Duration
 
 	// UpstreamURL is the AnimeThemes GraphQL endpoint.
@@ -39,6 +40,11 @@ type Config struct {
 // SnapshotPath returns the path of the catalog snapshot.
 func (c Config) SnapshotPath() string {
 	return filepath.Join(c.DataDir, "catalog.json")
+}
+
+// LyricsDir returns the directory where lyrics are cached.
+func (c Config) LyricsDir() string {
+	return filepath.Join(c.DataDir, "lyrics")
 }
 
 // Load reads the configuration from environment variables, falling back to
@@ -73,6 +79,8 @@ func Load(getenv func(string) string, defaults Config) (Config, error) {
 			errs = append(errs, fmt.Errorf("ANUSIC_STALE_AFTER: %w", err))
 		}
 		cfg.StaleAfter = d
+	} else {
+		cfg.StaleAfter = 2 * cfg.SyncInterval
 	}
 
 	// A threshold within the sync interval would flag a healthy catalog as

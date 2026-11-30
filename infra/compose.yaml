@@ -12,8 +12,10 @@ services:
     restart: unless-stopped
     ports:
       - "${PORT:-8000}:8000"
+    # Empty values fall back to the defaults of the code.
     environment:
-      ANUSIC_SYNC_INTERVAL: ${ANUSIC_SYNC_INTERVAL:-24h}
+      ANUSIC_SYNC_INTERVAL: ${ANUSIC_SYNC_INTERVAL:-}
+      ANUSIC_STALE_AFTER: ${ANUSIC_STALE_AFTER:-}
     volumes:
       - anusic-data:/data
 

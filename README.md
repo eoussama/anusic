@@ -56,7 +56,7 @@ Until the first sync completes, anime routes answer with `503 CatalogNotReady`.
 ```
 
 - `ready` is `false` until the first sync completes.
-- `stale` turns `true` when the last successful sync is older than `ANUSIC_STALE_AFTER`, two days by default. It usually means AnimeThemes has been unreachable, or has changed its API in a way Anusic needs to be updated for.
+- `stale` turns `true` when the last successful sync is older than `ANUSIC_STALE_AFTER`, twice the sync interval by default, which is two days. It usually means AnimeThemes has been unreachable, or has changed its API in a way Anusic needs to be updated for.
 
 The status code stays `200` either way, since a stale catalog is still served. This keeps container hosts from restarting Anusic over something a restart cannot fix. To be alerted, point an uptime monitor at `/healthz` with a keyword check on `"stale":false`.
 
@@ -172,7 +172,7 @@ Anusic reads its configuration from environment variables, or from a `.env` file
 | `PORT` | `8000` | Port the API listens on. |
 | `ANUSIC_DATA_DIR` | `data` | Directory where the synced catalog is persisted. |
 | `ANUSIC_SYNC_INTERVAL` | `24h` | How often the catalog is refreshed. `0` only syncs when nothing is persisted yet. |
-| `ANUSIC_STALE_AFTER` | `48h` | Age after which `/healthz` reports the catalog as stale. Must be longer than the sync interval. `0` disables it. |
+| `ANUSIC_STALE_AFTER` | Twice the sync interval | Age after which `/healthz` reports the catalog as stale. Must be longer than the sync interval. `0` disables it. |
 | `ANUSIC_UPSTREAM_URL` | `https://rs.animethemes.moe/graphql` | AnimeThemes GraphQL endpoint. |
 | `ANUSIC_USER_AGENT` | `anusic/<version> (+https://github.com/eoussama/anusic)` | User agent sent to AnimeThemes. |
 
