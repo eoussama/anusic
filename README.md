@@ -1,43 +1,177 @@
-# Anusic-API
+<h1 align="center">Anusic</h1>
+<p align="center">An API for anime opening and ending themes.</p>
+
+<p align="center">
+    <img src="https://img.shields.io/github/v/tag/eoussama/anusic" alt="Latest tag" />
+    <img src="https://img.shields.io/github/license/eoussama/anusic" alt="License" />
+    <img src="https://img.shields.io/github/languages/code-size/eoussama/anusic" alt="Code size" />
+    <img src="https://img.shields.io/github/actions/workflow/status/eoussama/anusic/ci.yml?branch=master&label=CI" alt="CI" />
+</p>
 
 ## Description
 
-API that scraps `https://www.reddit.com/r/AnimeThemes`.
+Anusic serves anime opening, ending, and insert themes, with links to their videos and audio, over a simple JSON API.
 
-## Routes
+The catalog comes from [AnimeThemes](https://animethemes.moe), the community-maintained successor of the [r/AnimeThemes](https://www.reddit.com/r/AnimeThemes/) wiki. Anusic syncs it through the [AnimeThemes GraphQL API](https://api-docs.animethemes.moe) once a day, keeps it in memory, and persists it to disk, so the API answers instantly and keeps working when AnimeThemes is unreachable.
 
-*Anime list*: `https://anusic-api.herokuapp.com/api/v1/anime`
+## API
 
-*Anime list filtered by name*: `https://anusic-api.herokuapp.com/api/v1/anime?name=titan`
+Every response is wrapped in the same envelope:
 
-*Anime list filtered by year*: `https://anusic-api.herokuapp.com/api/v1/anime?year=2017`
+```json
+{ "status": 200, "hasError": false, "data": {} }
+```
 
-*Anime list filtered by multiple years*: `https://anusic-api.herokuapp.com/api/v1/anime?year=2003,2017`
+Errors carry a name and a description instead of data:
 
-*Anime list filtered by multiple name and years*: `https://anusic-api.herokuapp.com/api/v1/anime?name=titan&year=2013,2019`
+```json
+{ "status": 404, "hasError": true, "error": { "name": "AnimeNotFound", "description": "ID 0 does not match any Anime title" } }
+```
 
-*Anime info + themes*: `https://anusic-api.herokuapp.com/api/v1/anime/:id`
+| Route | Description |
+| --- | --- |
+| `GET /api` | Information about the service. |
+| `GET /api/v1/anime` | All anime, without their themes. |
+| `GET /api/v1/anime?name=titan` | Anime whose name or alternative names contain all the given words, in order. |
+| `GET /api/v1/anime?year=2003,2017` | Anime released in any of the given years. |
+| `GET /api/v1/anime?name=titan&year=2013,2019` | Both filters combined. |
+| `GET /api/v1/anime/:id` | An anime and its themes, by [MyAnimeList](https://myanimelist.net) ID. |
+| `GET /healthz` | Health check, with the size, age, and staleness of the catalog. |
 
----
+Until the first sync completes, anime routes answer with `503 CatalogNotReady`.
 
-In order to access the following routes, you need to send an authentication code in the `x-access-token` header
+### Health
 
-*Logs*: `https://anusic-api.herokuapp.com/api/v1/logs`
+`GET /healthz` reports the state of the catalog, outside of the usual envelope:
 
-*Log content*: `https://anusic-api.herokuapp.com/api/v1/logs/:id`
+```json
+{ "status": "ok", "ready": true, "stale": false, "anime": 5021, "syncedAt": "2026-11-30T14:00:00Z" }
+```
 
----
+- `ready` is `false` until the first sync completes.
+- `stale` turns `true` when the last successful sync is older than `ANUSIC_STALE_AFTER`, two days by default. It usually means AnimeThemes has been unreachable, or has changed its API in a way Anusic needs to be updated for.
+
+The status code stays `200` either way, since a stale catalog is still served. This keeps container hosts from restarting Anusic over something a restart cannot fix. To be alerted, point an uptime monitor at `/healthz` with a keyword check on `"stale":false`.
+
+### Anime
+
+```json
+{
+  "id": 1,
+  "name": "Cowboy Bebop",
+  "year": 1998,
+  "slug": "cowboy_bebop",
+  "season": "SPRING",
+  "format": "TV",
+  "cover": "https://...",
+  "collections": [
+    {
+      "name": "Original Japanese Version",
+      "themes": [
+        {
+          "name": "Tank!",
+          "type": 0,
+          "order": 1,
+          "version": 1,
+          "episodes": ["1-25"],
+          "isNSFW": false,
+          "hasSpoilers": false,
+          "artists": ["The Seatbelts"],
+          "sources": [
+            {
+              "link": "https://v.animethemes.moe/CowboyBebop-OP1.webm",
+              "format": "webm",
+              "resolution": "720",
+              "hasLyrics": false,
+              "isTransition": false,
+              "isOver": false,
+              "tags": ["BD"],
+              "audio": "https://a.animethemes.moe/CowboyBebop-OP1.ogg"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
+```
+
+- `type` is `0` for openings, `1` for endings, and `2` for insert songs.
+- `collections` group themes by release, such as an English version. Themes of the original release are in the `Original Japanese Version` collection.
+- `slug`, `season`, `format`, `cover`, `artists`, and `audio` were added in 0.2.0. Every other field is unchanged from 0.1.0.
+- Anime are identified by their MyAnimeList ID. When AnimeThemes splits a MyAnimeList entry in several parts, they are merged into one anime. The handful of anime that are not on MyAnimeList are left out.
+
+## Configuration
+
+Anusic reads its configuration from environment variables, or from a `.env` file in the working directory. See [`.env.example`](.env.example).
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `PORT` | `8000` | Port the API listens on. |
+| `ANUSIC_DATA_DIR` | `data` | Directory where the synced catalog is persisted. |
+| `ANUSIC_SYNC_INTERVAL` | `24h` | How often the catalog is refreshed. `0` only syncs when nothing is persisted yet. |
+| `ANUSIC_STALE_AFTER` | `48h` | Age after which `/healthz` reports the catalog as stale. Must be longer than the sync interval. `0` disables it. |
+| `ANUSIC_UPSTREAM_URL` | `https://rs.animethemes.moe/graphql` | AnimeThemes GraphQL endpoint. |
+| `ANUSIC_USER_AGENT` | `anusic/<version> (+https://github.com/eoussama/anusic)` | User agent sent to AnimeThemes. |
+
+A full sync takes a little over a minute. It stays well under the AnimeThemes rate limit of 90 requests per minute, and a failed sync keeps the current catalog and retries 15 minutes later.
+
+## Development
+
+All you need is [Go](https://go.dev/dl/) 1.27.4 or later. Any Go from 1.21 on downloads that version by itself. The project has no other dependencies, so the commands below work on any OS, from the repository root.
+
+Start the API on http://localhost:8000:
+
+```bash
+go run ./src
+```
+
+Run the same checks as CI:
+
+```bash
+gofmt -l .          # Lists unformatted files; format them with gofmt -w .
+go vet ./...
+go test ./...
+go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+```
+
+### Dev container (optional)
+
+If you would rather not install Go, the repository also ships a [dev container](.devcontainer/devcontainer.json) with Go and its tools ready. Open the repository in VS Code and choose **Reopen in Container**, using Podman or Docker. With Podman, first set `"dev.containers.dockerPath": "podman"` in your VS Code user settings. You can also open it in GitHub Codespaces, without installing anything. The commands above work the same inside it.
+
+### Container image
+
+Build and run the container image, replacing `podman` with `docker` if that is what you use:
+
+```bash
+podman build -f infra/Containerfile -t localhost/anusic:dev .
+podman compose -f infra/compose.yaml up -d
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for more.
 
 ## Deployment
 
-Anusic-API provides a Docker image that is readily available for use. This makes it easy to quickly deploy the API to any environment that supports Docker.
+Anusic is a single static binary with no dependencies beyond the Go standard library. The [container image](infra/Containerfile) runs it on a minimal, non-root [distroless](https://github.com/GoogleContainerTools/distroless) base and persists the catalog in the `/data` volume. It builds and runs with Podman or Docker:
 
-Quick bootstrap with the following Docker image `eoussama/anusic-api:0.0.3`
+```bash
+podman compose -f infra/compose.yaml up -d
+# or
+docker compose -f infra/compose.yaml up -d
+```
 
-## Incident report
+It runs anywhere that can host a container and mount a volume.
 
-This project relied on the [r/AnimeThemes](https://www.reddit.com/r/AnimeThemes/) subreddit's wiki for its data, but the wiki was removed, leaving the API with only cached data that stops at late 2022. As long as the API continues to depend on this cache, the content provided will be limited to that timeframe.
+## History
 
-## Deprecation Notice
+Anusic started in 2020 as `anusic-api`, which scraped the r/AnimeThemes wiki. The wiki was later removed, and that version could only serve a cache frozen in late 2022. It is archived under the [`v0.1.0`](https://github.com/eoussama/anusic/tree/v0.1.0) tag.
 
-All Docker tags prior to 0.0.3 are now deprecated as they do not fall back to the cached data. To ensure that you are using the latest version of the API, please use the Docker image tag 0.0.3 or later.
+Version 0.2.0 is a rewrite on top of AnimeThemes, the project that took over the wiki's catalog.
+
+## Acknowledgments
+
+The theme catalog, videos, and audio are provided by [AnimeThemes](https://animethemes.moe) and subject to its [terms of service](https://animethemes.moe/about/terms-of-service).
+
+## License
+
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
