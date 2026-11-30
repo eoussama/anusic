@@ -62,9 +62,9 @@ func TestOpenAPIDocument(t *testing.T) {
 		t.Errorf("servers = %v, want http://localhost:8000", doc["servers"])
 	}
 
-	// Without servers, clients resolve paths against the document's own URL.
-	if _, ok := generate(t, SpecOptions{})["servers"]; ok {
-		t.Error("servers are listed although none were given")
+	// By default, clients resolve paths against the document's own URL.
+	if servers, _ := generate(t, SpecOptions{})["servers"].([]any); len(servers) != 1 || servers[0].(map[string]any)["url"] != "/" {
+		t.Errorf("default servers = %v, want /", servers)
 	}
 }
 

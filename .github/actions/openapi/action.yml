@@ -6,7 +6,7 @@ inputs:
     description: Version recorded in the document.
     default: dev
   server:
-    description: Base URL of the API, if any.
+    description: Base URL of the API. Empty means wherever the document is served from.
     default: ""
 
 runs:

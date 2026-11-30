@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -28,8 +29,8 @@ type SpecOptions struct {
 	// Release is the version of the service, used as info.version.
 	Release string
 
-	// Server is the base URL the API is reachable at. When empty, clients
-	// resolve paths against the URL the document was loaded from.
+	// Server is the base URL the API is reachable at. Defaults to "/", which
+	// clients resolve against the URL the document was loaded from.
 	Server string
 }
 
@@ -66,10 +67,7 @@ func OpenAPI(opts SpecOptions) ([]byte, error) {
 			{"description", "Source code and self-hosting guide"},
 			{"url", Repository + "#readme"},
 		}},
-	}
-
-	if opts.Server != "" {
-		doc = append(doc, member{"servers", []any{object{{"url", opts.Server}}}})
+		{"servers", []any{object{{"url", cmp.Or(opts.Server, "/")}}}},
 	}
 
 	doc = append(doc,
