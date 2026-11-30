@@ -10,7 +10,7 @@ import (
 	"github.com/eoussama/anusic/src/internal/animethemes"
 )
 
-func names(anime []*Anime) []string {
+func names(anime []AnimeSummary) []string {
 	var out []string
 	for _, a := range anime {
 		out = append(out, a.Name)
@@ -52,7 +52,7 @@ func TestBuildMapsAnime(t *testing.T) {
 	a, _ := c.Get(1)
 
 	if a.Name != "Cowboy Bebop" || a.Year != 1998 || a.Slug != "cowboy_bebop" || a.Season != "SPRING" || a.Format != "TV" {
-		t.Errorf("unexpected anime fields: %+v", a.Summary())
+		t.Errorf("unexpected anime fields: %+v", a.AnimeSummary)
 	}
 	if a.Cover != "large.png" {
 		t.Errorf("Cover = %q, want the large cover", a.Cover)
@@ -176,7 +176,7 @@ func TestSummaryMatchesTheAnime(t *testing.T) {
 	if err := json.Unmarshal(must(json.Marshal(a)), &full); err != nil {
 		t.Fatal(err)
 	}
-	if err := json.Unmarshal(must(json.Marshal(a.Summary())), &summary); err != nil {
+	if err := json.Unmarshal(must(json.Marshal(a.AnimeSummary)), &summary); err != nil {
 		t.Fatal(err)
 	}
 
@@ -190,7 +190,7 @@ func TestSummaryMatchesTheAnime(t *testing.T) {
 	}
 }
 
-func franchiseNames(franchises []*Franchise) []string {
+func franchiseNames(franchises []FranchiseSummary) []string {
 	var out []string
 	for _, f := range franchises {
 		out = append(out, f.Name)
@@ -216,7 +216,7 @@ func TestBuildGroupsAnimeIntoFranchises(t *testing.T) {
 		t.Fatal("Franchise(studio_crossover) found nothing")
 	}
 	if f.Name != "Studio Crossover" || f.AnimeCount != 2 || len(f.Anime) != 2 {
-		t.Fatalf("franchise = %+v, want Studio Crossover with 2 anime", f.Summary())
+		t.Fatalf("franchise = %+v, want Studio Crossover with 2 anime", f.FranchiseSummary)
 	}
 
 	// Anime are sorted from the oldest, and carry their complete franchises.

@@ -50,7 +50,7 @@ func (d specDoc) get(keys ...string) any {
 }
 
 func TestOpenAPIDocument(t *testing.T) {
-	doc := generate(t, SpecOptions{Release: "1.2.3", Servers: []string{"http://localhost:8000"}})
+	doc := generate(t, SpecOptions{Release: "1.2.3", Server: "http://localhost:8000"})
 
 	if doc["openapi"] != "3.1.0" {
 		t.Errorf("openapi = %v, want 3.1.0", doc["openapi"])
@@ -68,31 +68,15 @@ func TestOpenAPIDocument(t *testing.T) {
 	}
 }
 
-func TestOpenAPIDocumentsEveryRoute(t *testing.T) {
-	doc := generate(t, SpecOptions{})
-	paths, _ := doc["paths"].(map[string]any)
-
-	var served []string
-	for _, r := range (&Server{}).routes() {
-		served = append(served, r.path)
-	}
-
-	if documented := slices.Sorted(maps.Keys(paths)); !slices.Equal(documented, slices.Sorted(slices.Values(served))) {
-		t.Fatalf("documented paths %q differ from served paths %q", documented, served)
-	}
-
+// Paths and operations come from the route table itself, so only what the
+// table cannot enforce is checked: operation IDs must be unique.
+func TestOpenAPIOperationIDsAreUnique(t *testing.T) {
 	ids := map[string]string{}
-	for path, item := range paths {
-		methods := slices.Sorted(maps.Keys(item.(map[string]any)))
-		if !slices.Equal(methods, []string{"get"}) {
-			t.Errorf("%s documents %q, but every route only answers GET", path, methods)
+	for _, r := range (&Server{}).routes() {
+		if other, dup := ids[r.op.id]; dup || r.op.id == "" {
+			t.Errorf("%s and %s share the operation ID %q", r.path, other, r.op.id)
 		}
-
-		id, _ := doc.get("paths", path, "get", "operationId").(string)
-		if other, dup := ids[id]; dup || id == "" {
-			t.Errorf("%s and %s share the operation ID %q", path, other, id)
-		}
-		ids[id] = path
+		ids[r.op.id] = r.path
 	}
 }
 

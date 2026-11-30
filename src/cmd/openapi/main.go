@@ -25,12 +25,7 @@ func main() {
 }
 
 func run(out, release, server string) error {
-	opts := api.SpecOptions{Release: release}
-	if server != "" {
-		opts.Servers = []string{server}
-	}
-
-	doc, err := api.OpenAPI(opts)
+	doc, err := api.OpenAPI(api.SpecOptions{Release: release, Server: server})
 	if err != nil {
 		return err
 	}

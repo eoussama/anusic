@@ -44,11 +44,6 @@ type Franchise struct {
 	Anime []AnimeSummary `json:"anime" doc:"Anime of the franchise, from the oldest to the newest."`
 }
 
-// Summary returns the franchise without its anime, as listed by the v1 API.
-func (f *Franchise) Summary() FranchiseSummary {
-	return f.FranchiseSummary
-}
-
 // Anime is an anime, identified by its MyAnimeList ID, and its themes.
 type Anime struct {
 	AnimeSummary
@@ -96,9 +91,4 @@ type Song struct {
 	Native  string   // Native title, if known.
 	Artists []string // Romaji names of the performers, in credit order.
 	Aliases []string // Native names of the performers, if known.
-}
-
-// Summary returns the anime without its themes, as listed by the v1 API.
-func (a *Anime) Summary() AnimeSummary {
-	return a.AnimeSummary
 }

@@ -9,13 +9,22 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"sync"
 	"time"
+	"weak"
 
 	"github.com/eoussama/anusic/src/internal/catalog"
 	"github.com/eoussama/anusic/src/internal/lyrics"
 )
 
-// Info describes the running service. It is also the data of GET /api.
+// The identity of the service, served by GET /api and in the OpenAPI document.
+const (
+	Name       = "Anusic"
+	Author     = "eoussama"
+	Repository = "https://github.com/eoussama/anusic"
+)
+
+// Info describes the running service. It is the data of GET /api.
 type Info struct {
 	Name       string `json:"name" example:"Anusic"`
 	Author     string `json:"author" example:"eoussama"`
@@ -35,18 +44,19 @@ type VersionInfo struct {
 type Health struct {
 	Status   string     `json:"status" doc:"Always ok while the service runs." enum:"ok"`
 	Ready    bool       `json:"ready" doc:"Whether the first sync has completed."`
-	Stale    bool       `json:"stale" doc:"Whether the last successful sync is older than the configured threshold, two days by default. It usually means AnimeThemes has been unreachable or has changed its API."`
+	Stale    bool       `json:"stale" doc:"Whether the last successful sync is older than the configured threshold, twice the sync interval by default. It usually means AnimeThemes has been unreachable or has changed its API."`
 	Anime    int        `json:"anime" doc:"Number of anime in the catalog." example:"5021"`
 	SyncedAt *time.Time `json:"syncedAt,omitempty" doc:"When the catalog was synced. Omitted until the first sync completes."`
 }
 
 // Error describes why a request failed.
 type Error struct {
-	Name        string `json:"name" doc:"Machine-readable error name." enum:"AnimeNotFound,FranchiseNotFound,SongNotFound,LyricsNotFound,LyricsSourceUnavailable,CatalogNotReady,RouteNotFound,InternalError"`
-	Description string `json:"description" doc:"Human-readable explanation."`
+	Name        errorName `json:"name" doc:"Machine-readable error name."`
+	Description string    `json:"description" doc:"Human-readable explanation."`
 }
 
-// envelope is the response format shared by every /api route.
+// envelope is the response format shared by the /api routes, except for the
+// OpenAPI document.
 type envelope struct {
 	Status   int    `json:"status"`
 	HasError bool   `json:"hasError"`
@@ -56,8 +66,8 @@ type envelope struct {
 
 // Options configures the API.
 type Options struct {
-	// Info describes the running service.
-	Info Info
+	// Release is the version of the running service.
+	Release string
 
 	// StaleAfter is the age after which the health check reports the catalog
 	// as stale. Zero disables the check.
@@ -88,6 +98,10 @@ type Server struct {
 	lyrics     LyricsFinder
 	spec       []byte
 	logger     *slog.Logger
+
+	// The unfiltered lists are the same for every request on a catalog, so
+	// they are encoded once per catalog.
+	animeList, franchiseList listCache
 }
 
 // NewHandler returns the HTTP handler of the API.
@@ -99,12 +113,19 @@ func NewHandler(store *catalog.Store, opts Options) http.Handler {
 
 	// The document only depends on the code, which the tests cover, so a
 	// failure here is a programming error.
-	spec, err := OpenAPI(SpecOptions{Release: opts.Info.Release})
+	spec, err := OpenAPI(SpecOptions{Release: opts.Release})
 	if err != nil {
 		panic(fmt.Sprintf("api: generating the OpenAPI document: %v", err))
 	}
 
-	s := &Server{store: store, info: opts.Info, staleAfter: opts.StaleAfter, lyrics: opts.Lyrics, spec: spec, logger: logger}
+	s := &Server{
+		store:      store,
+		info:       Info{Name: Name, Author: Author, Repository: Repository, Release: opts.Release},
+		staleAfter: opts.StaleAfter,
+		lyrics:     opts.Lyrics,
+		spec:       spec,
+		logger:     logger,
+	}
 
 	mux := http.NewServeMux()
 	for _, r := range s.routes() {
@@ -152,7 +173,7 @@ func (s *Server) routes() []route {
 			},
 			responses: []response{
 				ok[catalog.Anime]("The anime and its themes."),
-				failure(http.StatusNotFound, "No anime has this MyAnimeList ID."),
+				failure("No anime has this MyAnimeList ID.", errAnimeNotFound),
 				notReady,
 			},
 		}},
@@ -179,7 +200,7 @@ func (s *Server) routes() []route {
 			},
 			responses: []response{
 				ok[catalog.Franchise]("The franchise and its anime."),
-				failure(http.StatusNotFound, "No franchise has this slug."),
+				failure("No franchise has this slug.", errFranchiseNotFound),
 				notReady,
 			},
 		}},
@@ -193,8 +214,8 @@ func (s *Server) routes() []route {
 			},
 			responses: []response{
 				ok[lyrics.Lyrics]("The lyrics of the song."),
-				failure(http.StatusNotFound, "No theme uses a song with this ID (SongNotFound), or LRCLIB has no lyrics for it (LyricsNotFound)."),
-				failure(http.StatusBadGateway, "LRCLIB could not be reached. Try again after the delay given by Retry-After."),
+				failure("No theme uses a song with this ID, or LRCLIB has no lyrics for it.", errSongNotFound, errLyricsNotFound),
+				failure("LRCLIB could not be reached. Try again after the delay given by Retry-After.", errLyricsUnavailable),
 				notReady,
 			},
 		}},
@@ -233,20 +254,26 @@ func (s *Server) ok(w http.ResponseWriter, data any) {
 	s.write(w, http.StatusOK, envelope{Status: http.StatusOK, Data: data})
 }
 
-func (s *Server) fail(w http.ResponseWriter, status int, name, description string) {
-	s.write(w, status, envelope{
-		Status:   status,
-		HasError: true,
-		Error:    &Error{Name: name, Description: description},
-	})
+// fail answers with an error, telling the client when to try again if the
+// error calls for it.
+func (s *Server) fail(w http.ResponseWriter, kind errorKind, description string) {
+	if kind.retryAfter {
+		w.Header().Set("Retry-After", strconv.Itoa(retryAfterSeconds))
+	}
+	s.write(w, kind.status, kind.envelope(description))
 }
 
 func (s *Server) write(w http.ResponseWriter, status int, body any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	if err := json.NewEncoder(w).Encode(body); err != nil {
+	if err := writeJSON(w, status, body); err != nil {
 		s.logger.Warn("writing response", "error", err)
 	}
+}
+
+// writeJSON writes a JSON response.
+func writeJSON(w http.ResponseWriter, status int, body any) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	return json.NewEncoder(w).Encode(body)
 }
 
 // catalog returns the current catalog, or answers with an error when the
@@ -254,11 +281,50 @@ func (s *Server) write(w http.ResponseWriter, status int, body any) {
 func (s *Server) catalog(w http.ResponseWriter) (*catalog.Catalog, bool) {
 	c := s.store.Catalog()
 	if c == nil {
-		w.Header().Set("Retry-After", "60")
-		s.fail(w, http.StatusServiceUnavailable, "CatalogNotReady", "The catalog is still being synced, try again in a minute")
+		s.fail(w, errCatalogNotReady, "The catalog is still being synced, try again in a minute")
 		return nil, false
 	}
 	return c, true
+}
+
+// pathID returns a path parameter that must be a positive integer.
+func pathID(r *http.Request, name string) (int, bool) {
+	id, err := strconv.Atoi(r.PathValue(name))
+	return id, err == nil && id > 0
+}
+
+// listCache holds the encoded response of an unfiltered list for the catalog
+// it was built from. Catalogs never change once built, so the response only
+// needs encoding again after a sync. The catalog is referenced weakly, so the
+// cache never keeps a replaced catalog alive.
+type listCache struct {
+	mu      sync.Mutex
+	catalog weak.Pointer[catalog.Catalog]
+	body    []byte
+}
+
+// serve answers with the list of c, encoding it with list only when c is not
+// the catalog the cached response was built from.
+func (l *listCache) serve(s *Server, w http.ResponseWriter, c *catalog.Catalog, list func() any) {
+	l.mu.Lock()
+	if key := weak.Make(c); l.body == nil || l.catalog != key {
+		body, err := json.Marshal(envelope{Status: http.StatusOK, Data: list()})
+		if err != nil {
+			l.mu.Unlock()
+			s.logger.Error("encoding a list", "error", err)
+			s.fail(w, errInternal, "Internal server error")
+			return
+		}
+		l.catalog, l.body = key, append(body, '\n')
+	}
+	body := l.body
+	l.mu.Unlock()
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	if _, err := w.Write(body); err != nil {
+		s.logger.Warn("writing response", "error", err)
+	}
 }
 
 // health reports the state of the catalog. It always answers 200 while the
@@ -300,21 +366,19 @@ func (s *Server) v1AnimeList(w http.ResponseWriter, r *http.Request) {
 	}
 
 	query := r.URL.Query()
-	matches := c.Filter(query.Get("name"), query.Get("year"))
-
-	list := make([]catalog.AnimeSummary, 0, len(matches))
-	for _, a := range matches {
-		list = append(list, a.Summary())
+	name, years := query.Get("name"), query.Get("year")
+	if name == "" && years == "" {
+		s.animeList.serve(s, w, c, func() any { return c.Filter("", "") })
+		return
 	}
 
-	s.ok(w, list)
+	s.ok(w, c.Filter(name, years))
 }
 
 func (s *Server) v1Anime(w http.ResponseWriter, r *http.Request) {
-	raw := r.PathValue("id")
-	id, err := strconv.Atoi(raw)
-	if err != nil || id < 0 {
-		s.fail(w, http.StatusNotFound, "AnimeNotFound", "ID "+strconv.Quote(raw)+" does not match any Anime title")
+	id, valid := pathID(r, "id")
+	if !valid {
+		s.fail(w, errAnimeNotFound, "ID "+strconv.Quote(r.PathValue("id"))+" does not match any Anime title")
 		return
 	}
 
@@ -325,7 +389,7 @@ func (s *Server) v1Anime(w http.ResponseWriter, r *http.Request) {
 
 	anime, found := c.Get(id)
 	if !found {
-		s.fail(w, http.StatusNotFound, "AnimeNotFound", "ID "+strconv.Itoa(id)+" does not match any Anime title")
+		s.fail(w, errAnimeNotFound, "ID "+strconv.Itoa(id)+" does not match any Anime title")
 		return
 	}
 
@@ -338,14 +402,13 @@ func (s *Server) v1FranchiseList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	matches := c.FilterFranchises(r.URL.Query().Get("name"))
-
-	list := make([]catalog.FranchiseSummary, 0, len(matches))
-	for _, f := range matches {
-		list = append(list, f.Summary())
+	name := r.URL.Query().Get("name")
+	if name == "" {
+		s.franchiseList.serve(s, w, c, func() any { return c.FilterFranchises("") })
+		return
 	}
 
-	s.ok(w, list)
+	s.ok(w, c.FilterFranchises(name))
 }
 
 func (s *Server) v1Franchise(w http.ResponseWriter, r *http.Request) {
@@ -357,7 +420,7 @@ func (s *Server) v1Franchise(w http.ResponseWriter, r *http.Request) {
 	slug := r.PathValue("slug")
 	franchise, found := c.Franchise(slug)
 	if !found {
-		s.fail(w, http.StatusNotFound, "FranchiseNotFound", "Slug "+strconv.Quote(slug)+" does not match any franchise")
+		s.fail(w, errFranchiseNotFound, "Slug "+strconv.Quote(slug)+" does not match any franchise")
 		return
 	}
 
@@ -365,10 +428,9 @@ func (s *Server) v1Franchise(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) v1Lyrics(w http.ResponseWriter, r *http.Request) {
-	raw := r.PathValue("id")
-	id, err := strconv.Atoi(raw)
-	if err != nil || id <= 0 {
-		s.fail(w, http.StatusNotFound, "SongNotFound", "ID "+strconv.Quote(raw)+" does not match any song")
+	id, valid := pathID(r, "id")
+	if !valid {
+		s.fail(w, errSongNotFound, "ID "+strconv.Quote(r.PathValue("id"))+" does not match any song")
 		return
 	}
 
@@ -381,7 +443,7 @@ func (s *Server) v1Lyrics(w http.ResponseWriter, r *http.Request) {
 	// Anusic query LRCLIB for arbitrary input.
 	song, found := c.Song(id)
 	if !found {
-		s.fail(w, http.StatusNotFound, "SongNotFound", "ID "+strconv.Itoa(id)+" does not match any song")
+		s.fail(w, errSongNotFound, "ID "+strconv.Itoa(id)+" does not match any song")
 		return
 	}
 
@@ -391,10 +453,9 @@ func (s *Server) v1Lyrics(w http.ResponseWriter, r *http.Request) {
 	l, err := s.findLyrics(ctx, song)
 	switch {
 	case errors.Is(err, lyrics.ErrNotFound):
-		s.fail(w, http.StatusNotFound, "LyricsNotFound", "No lyrics were found for song "+strconv.Itoa(id))
+		s.fail(w, errLyricsNotFound, "No lyrics were found for song "+strconv.Itoa(id))
 	case err != nil:
-		w.Header().Set("Retry-After", "60")
-		s.fail(w, http.StatusBadGateway, "LyricsSourceUnavailable", "The lyrics source could not be reached, try again in a minute")
+		s.fail(w, errLyricsUnavailable, "The lyrics source could not be reached, try again in a minute")
 	default:
 		s.ok(w, l)
 	}
@@ -408,5 +469,5 @@ func (s *Server) findLyrics(ctx context.Context, song catalog.Song) (*lyrics.Lyr
 }
 
 func (s *Server) notFound(w http.ResponseWriter, r *http.Request) {
-	s.fail(w, http.StatusNotFound, "RouteNotFound", "No route matches "+r.Method+" "+r.URL.Path)
+	s.fail(w, errRouteNotFound, "No route matches "+r.Method+" "+r.URL.Path)
 }

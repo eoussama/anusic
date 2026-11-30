@@ -20,22 +20,24 @@ import (
 //	example an example value; comma-separated for slices
 //	enum    the allowed values, comma-separated
 //	format  the format, such as uri
+//
+// A field whose type has an Enum method documents the values it returns.
 
 // SpecOptions configures the generated OpenAPI document.
 type SpecOptions struct {
 	// Release is the version of the service, used as info.version.
 	Release string
 
-	// Servers are the base URLs the API is reachable at. When empty, clients
+	// Server is the base URL the API is reachable at. When empty, clients
 	// resolve paths against the URL the document was loaded from.
-	Servers []string
+	Server string
 }
 
 const specDescription = `Anusic serves anime opening, ending, and insert themes, with links to their videos and audio.
 
 The catalog comes from [AnimeThemes](https://animethemes.moe), synced once a day. Videos and audio are hosted by AnimeThemes and subject to its [terms of service](https://animethemes.moe/about/terms-of-service).
 
-Every route also answers with a trailing slash, such as ` + "`/api/v1/anime/`" + `. Responses of the ` + "`/api`" + ` routes are wrapped in the same envelope, with either ` + "`data`" + ` or ` + "`error`" + `.`
+Every route also answers with a trailing slash, such as ` + "`/api/v1/anime/`" + `. Responses of the ` + "`/api`" + ` routes, except for this document, are wrapped in the same envelope, with either ` + "`data`" + ` or ` + "`error`" + `.`
 
 // OpenAPI generates the OpenAPI 3.1 document of the API.
 func OpenAPI(opts SpecOptions) ([]byte, error) {
@@ -49,32 +51,25 @@ func OpenAPI(opts SpecOptions) ([]byte, error) {
 		}
 		paths = append(paths, member{r.path, object{{"get", op}}})
 	}
-	if sc.err != nil {
-		return nil, sc.err
-	}
 
 	doc := object{
 		{"openapi", "3.1.0"},
 		{"info", object{
-			{"title", "Anusic"},
+			{"title", Name},
 			{"version", opts.Release},
 			{"summary", "An API for anime opening and ending themes."},
 			{"description", specDescription},
 			{"license", object{{"name", "MIT"}, {"identifier", "MIT"}}},
-			{"contact", object{{"name", "Anusic on GitHub"}, {"url", repository}}},
+			{"contact", object{{"name", Name + " on GitHub"}, {"url", Repository}}},
 		}},
 		{"externalDocs", object{
 			{"description", "Source code and self-hosting guide"},
-			{"url", repository + "#readme"},
+			{"url", Repository + "#readme"},
 		}},
 	}
 
-	if len(opts.Servers) > 0 {
-		servers := make([]any, 0, len(opts.Servers))
-		for _, url := range opts.Servers {
-			servers = append(servers, object{{"url", url}})
-		}
-		doc = append(doc, member{"servers", servers})
+	if opts.Server != "" {
+		doc = append(doc, member{"servers", []any{object{{"url", opts.Server}}}})
 	}
 
 	doc = append(doc,
@@ -91,9 +86,6 @@ func OpenAPI(opts SpecOptions) ([]byte, error) {
 
 	return json.MarshalIndent(doc, "", "  ")
 }
-
-// repository is where the source code lives.
-const repository = "https://github.com/eoussama/anusic"
 
 // Operation tags.
 const (
@@ -137,12 +129,34 @@ func ok[T any](description string) response {
 	}}
 }
 
-// failure documents an error response wrapped in the envelope.
-func failure(status int, description string) response {
-	return response{status: status, description: description, schema: func(sc *schemas) object {
+// failure documents an error response wrapped in the envelope, for errors that
+// share a status. It lists their names, and documents the Retry-After header
+// when they set it.
+func failure(description string, kinds ...errorKind) response {
+	r := response{status: kinds[0].status, schema: func(sc *schemas) object {
 		return sc.envelope("error", reflect.TypeFor[Error]())
 	}}
+
+	names := make([]string, 0, len(kinds))
+	for _, k := range kinds {
+		if k.status != r.status {
+			panic(fmt.Sprintf("api: %s and %s are documented together but have different statuses", kinds[0].name, k.name))
+		}
+		if k.retryAfter {
+			r.headers = retryAfterHeader
+		}
+		names = append(names, string(k.name))
+	}
+
+	r.description = description + " Error names: " + strings.Join(names, ", ") + "."
+	return r
 }
+
+// retryAfterHeader documents the Retry-After header of errors that set it.
+var retryAfterHeader = object{{"Retry-After", object{
+	{"description", "Seconds to wait before trying again."},
+	{"schema", object{{"type", "integer"}}},
+}}}
 
 // plain documents a successful response of type T, outside of the envelope.
 func plain[T any](description string) response {
@@ -152,14 +166,7 @@ func plain[T any](description string) response {
 }
 
 // notReady documents the answer given until the first sync completes.
-var notReady = func() response {
-	r := failure(503, "The first sync has not completed yet. Try again after the delay given by Retry-After.")
-	r.headers = object{{"Retry-After", object{
-		{"description", "Seconds to wait before trying again."},
-		{"schema", object{{"type", "integer"}}},
-	}}}
-	return r
-}()
+var notReady = failure("The first sync has not completed yet. Try again after the delay given by Retry-After.", errCatalogNotReady)
 
 func (op operation) build(sc *schemas) (object, error) {
 	o := object{
@@ -323,6 +330,11 @@ func (sc *schemas) structSchema(t reflect.Type) object {
 	return object{{"allOf", append(embedded, schema)}}
 }
 
+// enumer is implemented by types whose values form a closed set.
+type enumer interface {
+	Enum() []any
+}
+
 // field returns the schema of a struct field, documented by its tags.
 func (sc *schemas) field(owner reflect.Type, f reflect.StructField) object {
 	schema := sc.of(f.Type)
@@ -332,6 +344,12 @@ func (sc *schemas) field(owner reflect.Type, f reflect.StructField) object {
 	}
 	if format := f.Tag.Get("format"); format != "" {
 		schema = append(schema, member{"format", format})
+	}
+
+	// A type listing its own values documents them, instead of a tag kept in
+	// sync by hand.
+	if e, ok := reflect.Zero(f.Type).Interface().(enumer); ok {
+		schema = append(schema, member{"enum", e.Enum()})
 	}
 
 	if enum := f.Tag.Get("enum"); enum != "" {

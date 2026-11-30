@@ -48,14 +48,14 @@ func convertAnime(a *animethemes.Anime, id int) *Anime {
 		Format: a.Format,
 		Cover:  cover(a.Images),
 	}}
-	anime.addNames(a)
-	anime.addThemes(a)
+	anime.merge(a)
 	return anime
 }
 
-// merge folds another AnimeThemes anime that shares the same MyAnimeList ID
-// into this one. AnimeThemes sometimes splits what MyAnimeList lists as a
-// single anime, such as the two parts of a film.
+// merge adds the names and themes of an AnimeThemes anime. Besides filling a
+// new anime, it folds in anime sharing the same MyAnimeList ID: AnimeThemes
+// sometimes splits what MyAnimeList lists as a single anime, such as the two
+// parts of a film.
 func (an *Anime) merge(a *animethemes.Anime) {
 	an.addNames(a)
 	an.addThemes(a)
@@ -83,10 +83,15 @@ func (an *Anime) addNames(a *animethemes.Anime) {
 // addThemes converts the themes of a and files them into collections. The
 // original release comes first, followed by variants in order of appearance.
 func (an *Anime) addThemes(a *animethemes.Anime) {
-	themes := slices.Clone(a.Themes)
+	// Keep the theme types the API serves, then order openings before
+	// endings before insert songs.
+	themes := slices.DeleteFunc(slices.Clone(a.Themes), func(t animethemes.Theme) bool {
+		_, served := themeTypes[t.Type]
+		return !served
+	})
 	slices.SortStableFunc(themes, func(x, y animethemes.Theme) int {
 		return cmp.Or(
-			cmp.Compare(themeRank(x.Type), themeRank(y.Type)),
+			cmp.Compare(themeTypes[x.Type], themeTypes[y.Type]),
 			cmp.Compare(sequence(x), sequence(y)),
 			cmp.Compare(x.ID, y.ID),
 		)
@@ -94,10 +99,7 @@ func (an *Anime) addThemes(a *animethemes.Anime) {
 
 	for i := range themes {
 		t := &themes[i]
-		typ, ok := themeTypes[t.Type]
-		if !ok {
-			continue
-		}
+		typ := themeTypes[t.Type]
 
 		name := DefaultCollection
 		if t.Group != nil && strings.TrimSpace(t.Group.Name) != "" {
@@ -149,7 +151,6 @@ func convertTheme(t *animethemes.Theme, e *animethemes.Entry, typ int) Theme {
 		Episodes:    splitList(e.Episodes),
 		IsNSFW:      e.NSFW,
 		HasSpoilers: e.Spoiler,
-		Sources:     []Source{},
 	}
 
 	if t.Song != nil {
@@ -262,12 +263,4 @@ func sequence(t animethemes.Theme) int {
 		return 1
 	}
 	return *t.Sequence
-}
-
-// themeRank orders openings before endings before insert songs.
-func themeRank(typ string) int {
-	if rank, ok := themeTypes[typ]; ok {
-		return rank
-	}
-	return len(themeTypes)
 }

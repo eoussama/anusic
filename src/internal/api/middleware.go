@@ -72,9 +72,7 @@ func recoverer(logger *slog.Logger, next http.Handler) http.Handler {
 					panic(v)
 				}
 				logger.Error("handler panicked", "method", r.Method, "path", r.URL.Path, "panic", v)
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusInternalServerError)
-				_, _ = w.Write([]byte(`{"status":500,"hasError":true,"error":{"name":"InternalError","description":"Internal server error"}}` + "\n"))
+				_ = writeJSON(w, errInternal.status, errInternal.envelope("Internal server error"))
 			}
 		}()
 

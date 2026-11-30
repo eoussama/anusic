@@ -3,10 +3,10 @@ package api
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -14,8 +14,6 @@ import (
 	"github.com/eoussama/anusic/src/internal/catalog"
 	"github.com/eoussama/anusic/src/internal/lyrics"
 )
-
-func intPtr(v int) *int { return &v }
 
 func testStore() *catalog.Store {
 	return testStoreSyncedAt(time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC))
@@ -27,7 +25,7 @@ func testStoreSyncedAt(syncedAt time.Time) *catalog.Store {
 		{
 			ID: 1, Slug: "cowboy_bebop", Year: 1998,
 			Title:     animethemes.Title{Romaji: "Cowboy Bebop"},
-			Resources: []animethemes.Resource{{Site: "MAL", ExternalID: intPtr(1)}},
+			Resources: []animethemes.Resource{{Site: "MAL", ExternalID: new(1)}},
 			Series:    series("cowboy_bebop", "Cowboy Bebop"),
 			Themes: []animethemes.Theme{{
 				ID: 10, Type: "OP",
@@ -38,7 +36,7 @@ func testStoreSyncedAt(syncedAt time.Time) *catalog.Store {
 		{
 			ID: 2, Slug: "shingeki_no_kyojin", Year: 2013,
 			Title:     animethemes.Title{Romaji: "Shingeki no Kyojin", English: "Attack on Titan"},
-			Resources: []animethemes.Resource{{Site: "MAL", ExternalID: intPtr(16498)}},
+			Resources: []animethemes.Resource{{Site: "MAL", ExternalID: new(16498)}},
 			Series:    series("shingeki_no_kyojin", "Shingeki no Kyojin"),
 			Themes: []animethemes.Theme{
 				{ID: 20, Type: "OP", Song: testSong(5279, "Guren no Yumiya", "Linked Horizon"), Entries: []animethemes.Entry{{Version: 1}}},
@@ -108,8 +106,8 @@ func get(t *testing.T, h http.Handler, target string) (*httptest.ResponseRecorde
 
 func newHandler(store *catalog.Store) http.Handler {
 	return NewHandler(store, Options{
-		Info:   Info{Name: "Anusic", Author: "eoussama", Repository: "https://github.com/eoussama/anusic", Release: "test"},
-		Lyrics: fakeLyrics{},
+		Release: "test",
+		Lyrics:  fakeLyrics{},
 	})
 }
 
@@ -224,7 +222,7 @@ func TestFranchiseList(t *testing.T) {
 				t.Errorf("GET %s: the list includes the anime", tt.target)
 			}
 		}
-		if fmt.Sprint(slugs) != fmt.Sprint(tt.want) {
+		if !slices.Equal(slugs, tt.want) {
 			t.Errorf("GET %s = %q, want %q", tt.target, slugs, tt.want)
 		}
 	}
@@ -252,7 +250,7 @@ func TestFranchise(t *testing.T) {
 	if err := json.Unmarshal(res.Data, &anime); err != nil {
 		t.Fatal(err)
 	}
-	if fmt.Sprint(anime.Franchises) != "[shingeki_no_kyojin]" {
+	if !slices.Equal(anime.Franchises, []string{"shingeki_no_kyojin"}) {
 		t.Errorf("franchises = %q, want [shingeki_no_kyojin]", anime.Franchises)
 	}
 }

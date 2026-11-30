@@ -2,17 +2,15 @@ package catalog
 
 import "github.com/eoussama/anusic/src/internal/animethemes"
 
-func ptr[T any](v T) *T { return &v }
-
 func mal(id int) animethemes.Resource {
-	return animethemes.Resource{Site: "MAL", ExternalID: ptr(id), Link: "https://myanimelist.net/anime/"}
+	return animethemes.Resource{Site: "MAL", ExternalID: new(id), Link: "https://myanimelist.net/anime/"}
 }
 
 func video(basename string, resolution int, overlap string) animethemes.Video {
 	return animethemes.Video{
 		Basename:   basename,
 		Link:       "https://v.animethemes.moe/" + basename,
-		Resolution: ptr(resolution),
+		Resolution: new(resolution),
 		Source:     "BD",
 		Overlap:    overlap,
 		Audio:      &animethemes.Audio{Link: "https://a.animethemes.moe/" + basename + ".ogg"},
@@ -56,7 +54,7 @@ func fixture() []animethemes.Anime {
 			Images:    []animethemes.Image{{Facet: "SMALL_COVER", Link: "small.avif"}, {Facet: "LARGE_COVER", Link: "large.png"}},
 			Series:    inSeries("studio_crossover", "Studio Crossover", "cowboy_bebop", "Cowboy Bebop"),
 			Themes: []animethemes.Theme{
-				{ID: 11, Type: "ED", Sequence: ptr(1), Song: song("The Real Folk Blues", "Mai Yamane"), Entries: []animethemes.Entry{themeEntry(1, "1-12, 14-25", video("CowboyBebop-ED1.webm", 720, "NONE"))}},
+				{ID: 11, Type: "ED", Sequence: new(1), Song: song("The Real Folk Blues", "Mai Yamane"), Entries: []animethemes.Entry{themeEntry(1, "1-12, 14-25", video("CowboyBebop-ED1.webm", 720, "NONE"))}},
 				{ID: 10, Type: "OP", Song: song("Tank!", "The Seatbelts"), Entries: []animethemes.Entry{themeEntry(1, "1-25", video("CowboyBebop-OP1.webm", 1080, "TRANS"))}},
 			},
 		},
@@ -64,14 +62,14 @@ func fixture() []animethemes.Anime {
 			ID: 2, Slug: "shingeki_no_kyojin", Year: 2013, Format: "TV",
 			Title:     animethemes.Title{Romaji: "Shingeki no Kyojin", English: "Attack on Titan"},
 			Synonyms:  []animethemes.Synonym{{Text: "SnK"}, {Text: "attack on titan"}},
-			Resources: []animethemes.Resource{{Site: "ANILIST", ExternalID: ptr(16498)}, mal(16498)},
+			Resources: []animethemes.Resource{{Site: "ANILIST", ExternalID: new(16498)}, mal(16498)},
 			Series:    inSeries("shingeki_no_kyojin", "Shingeki no Kyojin", "studio_crossover", "Studio Crossover"),
 			Themes: []animethemes.Theme{
-				{ID: 20, Type: "OP", Sequence: ptr(1), Song: song("Guren no Yumiya"), Entries: []animethemes.Entry{
+				{ID: 20, Type: "OP", Sequence: new(1), Song: song("Guren no Yumiya"), Entries: []animethemes.Entry{
 					themeEntry(2, "", video("ShingekiNoKyojin-OP1v2.webm", 1080, "OVER")),
 					themeEntry(1, "1-13", video("ShingekiNoKyojin-OP1.webm", 1080, "NONE")),
 				}},
-				{ID: 21, Type: "OP", Sequence: ptr(1), Group: &animethemes.Group{Name: "English Version"}, Song: song("Guren no Yumiya"), Entries: []animethemes.Entry{themeEntry(1, "1-13")}},
+				{ID: 21, Type: "OP", Sequence: new(1), Group: &animethemes.Group{Name: "English Version"}, Song: song("Guren no Yumiya"), Entries: []animethemes.Entry{themeEntry(1, "1-13")}},
 			},
 		},
 		// Two parts of a film that share a single MyAnimeList entry.

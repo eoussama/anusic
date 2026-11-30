@@ -43,8 +43,8 @@ type franchiseEntry struct {
 // anime with several MyAnimeList IDs can be looked up by any of them, and the
 // rare anime without a MyAnimeList ID are left out.
 //
-// Franchises come from AnimeThemes series. They list the anime of the catalog
-// that belong to them, so a franchise left without any is left out too.
+// Franchises come from AnimeThemes series, and are built from the anime of
+// the catalog only.
 func Build(src []animethemes.Anime, syncedAt time.Time) *Catalog {
 	sorted := slices.Clone(src)
 	slices.SortStableFunc(sorted, func(x, y animethemes.Anime) int {
@@ -107,9 +107,10 @@ func Build(src []animethemes.Anime, syncedAt time.Time) *Catalog {
 		}
 	}
 
+	// names[0] is the lowercased name.
 	slices.SortStableFunc(c.anime, func(x, y *entry) int {
 		return cmp.Or(
-			cmp.Compare(strings.ToLower(x.anime.Name), strings.ToLower(y.anime.Name)),
+			cmp.Compare(x.names[0], y.names[0]),
 			cmp.Compare(x.anime.Year, y.anime.Year),
 			cmp.Compare(x.anime.ID, y.anime.ID),
 		)
@@ -150,7 +151,7 @@ func (c *Catalog) buildFranchises() {
 		slices.SortStableFunc(f.members, func(x, y *entry) int {
 			return cmp.Or(
 				cmp.Compare(x.anime.Year, y.anime.Year),
-				cmp.Compare(strings.ToLower(x.anime.Name), strings.ToLower(y.anime.Name)),
+				cmp.Compare(x.names[0], y.names[0]),
 				cmp.Compare(x.anime.ID, y.anime.ID),
 			)
 		})
@@ -160,23 +161,14 @@ func (c *Catalog) buildFranchises() {
 		f.names = []string{strings.ToLower(f.franchise.Name)}
 
 		for _, e := range f.members {
-			f.franchise.Anime = append(f.franchise.Anime, e.anime.Summary())
+			f.franchise.Anime = append(f.franchise.Anime, e.anime.AnimeSummary)
 			f.names = append(f.names, e.names...)
 		}
 	}
 
-	// Franchises without anime cannot be served; drop them.
-	c.franchises = slices.DeleteFunc(c.franchises, func(f *franchiseEntry) bool {
-		if len(f.members) == 0 {
-			delete(c.bySlug, f.franchise.Slug)
-			return true
-		}
-		return false
-	})
-
 	slices.SortStableFunc(c.franchises, func(x, y *franchiseEntry) int {
 		return cmp.Or(
-			cmp.Compare(strings.ToLower(x.franchise.Name), strings.ToLower(y.franchise.Name)),
+			cmp.Compare(x.names[0], y.names[0]),
 			cmp.Compare(x.franchise.Slug, y.franchise.Slug),
 		)
 	})
@@ -212,19 +204,16 @@ func (c *Catalog) Get(id int) (*Anime, bool) {
 // The name matches when all of its words appear, in order and regardless of
 // case, in the name or one of the alternative names of an anime. Years are
 // comma-separated, such as "2003,2017". An empty filter matches everything.
-func (c *Catalog) Filter(name, years string) []*Anime {
+// Anime are returned without their themes, as listed by the v1 API.
+func (c *Catalog) Filter(name, years string) []AnimeSummary {
 	words := strings.Fields(strings.ToLower(name))
 	yearSet, anyYear := parseYears(years)
 
-	matches := []*Anime{}
+	matches := []AnimeSummary{}
 	for _, e := range c.anime {
-		if !anyYear && !yearSet[e.anime.Year] {
-			continue
+		if (anyYear || yearSet[e.anime.Year]) && matchesAll(e.names, words) {
+			matches = append(matches, e.anime.AnimeSummary)
 		}
-		if len(words) > 0 && !slices.ContainsFunc(e.names, func(n string) bool { return containsInOrder(n, words) }) {
-			continue
-		}
-		matches = append(matches, e.anime)
 	}
 	return matches
 }
@@ -258,17 +247,25 @@ func (c *Catalog) Franchise(slug string) (*Franchise, bool) {
 // The name matches when all of its words appear, in order and regardless of
 // case, in the name of a franchise or in the name or one of the alternative
 // names of one of its anime. An empty name matches every franchise.
-func (c *Catalog) FilterFranchises(name string) []*Franchise {
+// Franchises are returned without their anime, as listed by the v1 API.
+func (c *Catalog) FilterFranchises(name string) []FranchiseSummary {
 	words := strings.Fields(strings.ToLower(name))
 
-	matches := []*Franchise{}
+	matches := []FranchiseSummary{}
 	for _, f := range c.franchises {
-		if len(words) > 0 && !slices.ContainsFunc(f.names, func(n string) bool { return containsInOrder(n, words) }) {
-			continue
+		if matchesAll(f.names, words) {
+			matches = append(matches, f.franchise.FranchiseSummary)
 		}
-		matches = append(matches, f.franchise)
 	}
 	return matches
+}
+
+// matchesAll reports whether one of the lowercased names contains all the
+// words, in order. No words match everything.
+func matchesAll(names, words []string) bool {
+	return len(words) == 0 || slices.ContainsFunc(names, func(n string) bool {
+		return containsInOrder(n, words)
+	})
 }
 
 // parseYears parses a comma-separated list of years. It reports whether the
@@ -279,8 +276,8 @@ func parseYears(s string) (map[int]bool, bool) {
 	}
 
 	years := map[int]bool{}
-	for part := range strings.SplitSeq(s, ",") {
-		if year, err := strconv.Atoi(strings.TrimSpace(part)); err == nil {
+	for _, part := range splitList(s) {
+		if year, err := strconv.Atoi(part); err == nil {
 			years[year] = true
 		}
 	}

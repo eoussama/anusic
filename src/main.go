@@ -4,14 +4,12 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strconv"
 	"syscall"
 	"time"
@@ -25,8 +23,6 @@ import (
 
 // version is set at build time with -ldflags "-X main.version=...".
 var version = "dev"
-
-const repository = "https://github.com/eoussama/anusic"
 
 func main() {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
@@ -46,9 +42,8 @@ func run(logger *slog.Logger) error {
 		Port:         8000,
 		DataDir:      "data",
 		SyncInterval: 24 * time.Hour,
-		StaleAfter:   48 * time.Hour,
 		UpstreamURL:  animethemes.DefaultEndpoint,
-		UserAgent:    "anusic/" + version + " (+" + repository + ")",
+		UserAgent:    "anusic/" + version + " (+" + api.Repository + ")",
 	})
 	if err != nil {
 		return err
@@ -80,14 +75,9 @@ func run(logger *slog.Logger) error {
 	server := &http.Server{
 		Addr: net.JoinHostPort("", strconv.Itoa(cfg.Port)),
 		Handler: api.NewHandler(store, api.Options{
-			Info: api.Info{
-				Name:       "Anusic",
-				Author:     "eoussama",
-				Repository: repository,
-				Release:    version,
-			},
+			Release:    version,
 			StaleAfter: cfg.StaleAfter,
-			Lyrics:     &lyrics.Service{Dir: filepath.Join(cfg.DataDir, "lyrics"), UserAgent: cfg.UserAgent, Logger: logger},
+			Lyrics:     &lyrics.Service{Dir: cfg.LyricsDir(), UserAgent: cfg.UserAgent, Logger: logger},
 			Logger:     logger,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
@@ -116,8 +106,5 @@ func run(logger *slog.Logger) error {
 
 	err = server.Shutdown(shutdownCtx)
 	<-syncDone
-	if errors.Is(err, http.ErrServerClosed) {
-		return nil
-	}
 	return err
 }
