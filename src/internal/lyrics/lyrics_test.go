@@ -248,8 +248,9 @@ func TestFindNeedsAPerformer(t *testing.T) {
 	}
 }
 
-func TestFindStopsWhenCanceled(t *testing.T) {
-	s, _ := newService(t, &fakeLRCLIB{})
+func TestFindStartsNoLookupWhenCanceled(t *testing.T) {
+	f := &fakeLRCLIB{}
+	s, _ := newService(t, f)
 
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -257,7 +258,40 @@ func TestFindStopsWhenCanceled(t *testing.T) {
 	if _, err := s.Find(ctx, gurenNoYumiya); !errors.Is(err, ErrUnavailable) {
 		t.Errorf("err = %v, want ErrUnavailable", err)
 	}
-	if _, err := os.Stat(s.path(gurenNoYumiya.ID)); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("a canceled lookup was cached: %v", err)
+	if f.calls.Load() != 0 {
+		t.Errorf("calls = %d, want none", f.calls.Load())
+	}
+}
+
+func TestFindFinishesLookupsItStopsWaitingFor(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	f := &fakeLRCLIB{get: func(url.Values) (int, any) {
+		close(started)
+		<-release
+		return http.StatusOK, record{ID: 1, TrackName: "Guren no Yumiya", ArtistName: "Linked Horizon", PlainLyrics: new("Lyrics")}
+	}}
+	s, _ := newService(t, f)
+
+	// The caller gives up while LRCLIB is answering.
+	ctx, cancel := context.WithCancel(t.Context())
+	errs := make(chan error, 1)
+	go func() {
+		_, err := s.Find(ctx, gurenNoYumiya)
+		errs <- err
+	}()
+	<-started
+	cancel()
+	if err := <-errs; !errors.Is(err, ErrUnavailable) {
+		t.Errorf("err = %v, want ErrUnavailable", err)
+	}
+
+	// The lookup still completes, and the next caller gets its result
+	// without asking LRCLIB again.
+	close(release)
+	if l, err := s.Find(t.Context(), gurenNoYumiya); err != nil || l.Plain != "Lyrics" {
+		t.Errorf("Find = %+v, %v, want the lyrics of the first lookup", l, err)
+	}
+	if f.calls.Load() != 1 {
+		t.Errorf("calls = %d, want a single lookup", f.calls.Load())
 	}
 }

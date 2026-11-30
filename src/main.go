@@ -84,6 +84,10 @@ func run(logger *slog.Logger) error {
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       2 * time.Minute,
+
+		// Requests are canceled on shutdown, so a request waiting for lyrics
+		// never holds it up.
+		BaseContext: func(net.Listener) context.Context { return ctx },
 	}
 
 	serveErr := make(chan error, 1)

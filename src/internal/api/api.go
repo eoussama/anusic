@@ -86,8 +86,9 @@ type LyricsFinder interface {
 	Find(ctx context.Context, song catalog.Song) (*lyrics.Lyrics, error)
 }
 
-// lyricsTimeout bounds a lyrics lookup, including the wait for other lookups,
-// well within the server's write timeout.
+// lyricsTimeout bounds how long a request waits for lyrics, including the wait
+// for other lookups, well within the server's write timeout. A lookup still
+// running then completes on its own, and its result is cached.
 const lyricsTimeout = 20 * time.Second
 
 // Server serves the API from the current catalog.

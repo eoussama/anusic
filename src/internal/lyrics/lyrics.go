@@ -27,6 +27,10 @@ const (
 	missTTL  = 7 * 24 * time.Hour
 )
 
+// lookupTimeout bounds a lookup, which may take a few paced requests. It runs
+// to the end even when its caller stops waiting, so its result is cached.
+const lookupTimeout = 30 * time.Second
+
 var (
 	// ErrNotFound means LRCLIB has no lyrics matching the song.
 	ErrNotFound = errors.New("lyrics: not found")
@@ -82,7 +86,8 @@ type Service struct {
 
 // Find returns the lyrics of a song, from the cache when it is fresh and from
 // LRCLIB otherwise. It returns ErrNotFound when LRCLIB has none, and
-// ErrUnavailable when LRCLIB cannot be asked.
+// ErrUnavailable when LRCLIB cannot be asked or ctx is done first. A lookup
+// that has started still completes when ctx is done, and caches its result.
 func (s *Service) Find(ctx context.Context, song catalog.Song) (*Lyrics, error) {
 	// Without a performer, a title alone is too ambiguous to match, so such
 	// songs are never looked up.
@@ -100,9 +105,37 @@ func (s *Service) Find(ctx context.Context, song catalog.Song) (*Lyrics, error) 
 	if err := s.acquire(ctx); err != nil {
 		return stale(cached, err)
 	}
-	defer s.release()
 
-	cached = s.load(song.ID)
+	// The lookup carries on when the caller stops waiting, so the requests
+	// already sent to LRCLIB are not wasted: the next caller finds the result
+	// in the cache.
+	type result struct {
+		lyrics *Lyrics
+		err    error
+	}
+	done := make(chan result, 1)
+	go func() {
+		defer s.release()
+		l, err := s.fetch(context.WithoutCancel(ctx), song)
+		done <- result{l, err}
+	}()
+
+	select {
+	case r := <-done:
+		return r.lyrics, r.err
+	case <-ctx.Done():
+		return stale(cached, ctx.Err())
+	}
+}
+
+// fetch looks a song up on LRCLIB and caches the result. The caller holds the
+// lookup slot.
+func (s *Service) fetch(ctx context.Context, song catalog.Song) (*Lyrics, error) {
+	ctx, cancel := context.WithTimeout(ctx, lookupTimeout)
+	defer cancel()
+
+	// Another lookup may have cached the song while this one waited.
+	cached := s.load(song.ID)
 	if fresh := s.fresh(cached); fresh != nil {
 		return fresh.result()
 	}
@@ -175,8 +208,12 @@ func (s *Service) convert(songID int, r *record) *Lyrics {
 	return l
 }
 
-// acquire waits for the lookup slot, or until ctx is done.
+// acquire waits for the lookup slot, or until ctx is done. A caller that has
+// already given up never gets the slot, so it starts no lookup.
 func (s *Service) acquire(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	select {
 	case s.slots() <- struct{}{}:
 		return nil
