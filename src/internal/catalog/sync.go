@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"math"
 	"sync/atomic"
 	"time"
 
 	"github.com/eoussama/anusic/src/internal/animethemes"
+	"github.com/eoussama/anusic/src/internal/pace"
 )
 
 // retryDelay is how long the syncer waits after a failed sync.
@@ -46,8 +48,15 @@ type Syncer struct {
 	Logger   *slog.Logger
 }
 
+// outdated is the age reported for a snapshot fetched by an older sync query,
+// so it is replaced right away.
+const outdated = time.Duration(math.MaxInt64)
+
 // Restore loads the snapshot from disk, if any, and returns its age. It
 // reports false when there is no usable snapshot.
+//
+// A snapshot fetched by an older sync query is still served, since it is
+// better than nothing, but reported as outdated so a sync replaces it.
 func (s *Syncer) Restore() (time.Duration, bool) {
 	snap, err := LoadSnapshot(s.Path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -62,6 +71,11 @@ func (s *Syncer) Restore() (time.Duration, bool) {
 	c := Build(snap.Anime, snap.SyncedAt)
 	s.Store.Set(c)
 	s.Logger.Info("catalog restored from snapshot", "anime", c.Len(), "franchises", c.FranchiseCount(), "syncedAt", snap.SyncedAt)
+
+	if snap.Outdated() {
+		s.Logger.Info("the snapshot predates the current sync query, syncing now")
+		return outdated, true
+	}
 	return time.Since(snap.SyncedAt), true
 }
 
@@ -72,14 +86,14 @@ func (s *Syncer) Run(ctx context.Context) {
 
 	next := time.Duration(0)
 	if restored {
-		if s.Interval <= 0 {
+		if s.Interval <= 0 && age != outdated {
 			return
 		}
 		next = max(s.Interval-age, 0)
 	}
 
 	for {
-		if err := sleep(ctx, next); err != nil {
+		if err := pace.Sleep(ctx, next); err != nil {
 			return
 		}
 
@@ -111,17 +125,18 @@ func (s *Syncer) Sync(ctx context.Context) error {
 		return err
 	}
 
-	// Guard against a broken upstream wiping out a healthy catalog.
-	if current := s.Store.Catalog(); current != nil && len(anime) < current.Len()/2 {
-		return fmt.Errorf("upstream returned %d anime, less than half of the current %d; refusing to replace the catalog", len(anime), current.Len())
-	}
-
 	if videos, series := truncated(anime); videos > 0 || series > 0 {
 		s.Logger.Warn("some lists were longer than fetched", "entriesWithMoreVideos", videos, "animeWithMoreSeries", series)
 	}
 
 	syncedAt := time.Now().UTC()
 	c := Build(anime, syncedAt)
+
+	// Guard against a broken upstream wiping out a healthy catalog.
+	if current := s.Store.Catalog(); current != nil && c.Len() < current.Len()/2 {
+		return fmt.Errorf("the new catalog has %d anime, less than half of the current %d; refusing to replace it", c.Len(), current.Len())
+	}
+
 	s.Store.Set(c)
 
 	if err := SaveSnapshot(s.Path, &Snapshot{SyncedAt: syncedAt, Source: s.Source, Anime: anime}); err != nil {
@@ -148,21 +163,4 @@ func truncated(anime []animethemes.Anime) (videos, series int) {
 		}
 	}
 	return videos, series
-}
-
-// sleep waits for d or until ctx is done.
-func sleep(ctx context.Context, d time.Duration) error {
-	if d <= 0 {
-		return ctx.Err()
-	}
-
-	t := time.NewTimer(d)
-	defer t.Stop()
-
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-t.C:
-		return nil
-	}
 }

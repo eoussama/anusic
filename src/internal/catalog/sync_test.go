@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"log/slog"
@@ -187,5 +188,40 @@ func TestRunSyncsWhenSnapshotIsStale(t *testing.T) {
 
 	if f.calls != 1 {
 		t.Errorf("calls = %d, want one sync for a stale snapshot", f.calls)
+	}
+}
+
+func TestRunRefreshesSnapshotsOfAnOlderQuery(t *testing.T) {
+	f := &fakeFetcher{anime: fixture()}
+	s := newSyncer(t, f) // Periodic syncs are disabled.
+
+	// A fresh snapshot, but fetched by an older sync query.
+	raw, err := json.Marshal(Snapshot{Version: snapshotVersion, Query: "older", SyncedAt: time.Now(), Anime: fixture()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(s.Path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(s.Path, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.Run(t.Context())
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run did not return")
+	}
+
+	if f.calls != 1 {
+		t.Errorf("calls = %d, want an immediate sync", f.calls)
+	}
+	if snap, err := LoadSnapshot(s.Path); err != nil || snap.Outdated() {
+		t.Errorf("LoadSnapshot = %v, %v, want a snapshot of the current query", snap, err)
 	}
 }

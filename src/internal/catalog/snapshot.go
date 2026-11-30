@@ -2,28 +2,35 @@ package catalog
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
+	"io"
 	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/eoussama/anusic/src/internal/animethemes"
+	"github.com/eoussama/anusic/src/internal/atomicfile"
 )
 
-// snapshotVersion is bumped whenever the snapshot format changes, so older
-// snapshots are discarded and a full sync fetches the missing data. Version 2
-// added series, which make up franchises, and version 3 song IDs, which key
-// lyrics.
+// snapshotVersion is bumped whenever the layout of the snapshot file changes
+// in a way older files cannot be read with. Changes to the data fetched from
+// AnimeThemes do not need it: the query hash recorded in each snapshot tells
+// them apart.
 const snapshotVersion = 3
 
 // Snapshot is the raw AnimeThemes data persisted on disk, so the catalog
 // survives restarts and upstream outages.
 type Snapshot struct {
 	Version  int                 `json:"version"`
+	Query    string              `json:"query"` // animethemes.QueryHash when fetched.
 	SyncedAt time.Time           `json:"syncedAt"`
 	Source   string              `json:"source"`
 	Anime    []animethemes.Anime `json:"anime"`
+}
+
+// Outdated reports whether the snapshot was fetched by an older sync query,
+// and may therefore lack data the current one fetches.
+func (s *Snapshot) Outdated() bool {
+	return s.Query != animethemes.QueryHash
 }
 
 // LoadSnapshot reads a snapshot from disk. It returns an error satisfying
@@ -45,34 +52,13 @@ func LoadSnapshot(path string) (*Snapshot, error) {
 	return &s, nil
 }
 
-// SaveSnapshot writes a snapshot to disk atomically, so a crash mid-write
-// never leaves a truncated file behind.
-func SaveSnapshot(path string, s *Snapshot) (err error) {
+// SaveSnapshot writes a snapshot to disk atomically, recording the current
+// file version and sync query.
+func SaveSnapshot(path string, s *Snapshot) error {
 	s.Version = snapshotVersion
+	s.Query = animethemes.QueryHash
 
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-
-	tmp, err := os.CreateTemp(dir, filepath.Base(path)+".*.tmp")
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if err != nil {
-			err = errors.Join(err, os.Remove(tmp.Name()))
-		}
-	}()
-
-	if err := json.NewEncoder(tmp).Encode(s); err != nil {
-		return errors.Join(err, tmp.Close())
-	}
-	if err := tmp.Sync(); err != nil {
-		return errors.Join(err, tmp.Close())
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	return atomicfile.Write(path, func(w io.Writer) error {
+		return json.NewEncoder(w).Encode(s)
+	})
 }
