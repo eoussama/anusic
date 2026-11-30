@@ -75,9 +75,10 @@ type Client struct {
 	// PageSize is the number of anime per request, capped at 100.
 	PageSize int
 
-	// MinInterval is the minimum delay between two requests. The default of
-	// one second keeps a full sync well under the rate limit. A negative
-	// value disables pacing.
+	// MinInterval is the minimum delay between two requests. A page of the
+	// sync query costs about 1.6 of the 90 requests allowed per minute, so
+	// the default of 1.5 seconds keeps a full sync under the rate limit. A
+	// negative value disables pacing.
 	MinInterval time.Duration
 
 	// MaxAttempts is the number of attempts per page before giving up.
@@ -294,7 +295,7 @@ func (c *Client) minInterval() time.Duration {
 		return 0
 	}
 	if c.MinInterval == 0 {
-		return time.Second
+		return 1500 * time.Millisecond
 	}
 	return c.MinInterval
 }

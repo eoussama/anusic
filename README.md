@@ -150,7 +150,7 @@ Anusic reads its configuration from environment variables, or from a `.env` file
 | `ANUSIC_UPSTREAM_URL` | `https://rs.animethemes.moe/graphql` | AnimeThemes GraphQL endpoint. |
 | `ANUSIC_USER_AGENT` | `anusic/<version> (+https://github.com/eoussama/anusic)` | User agent sent to AnimeThemes. |
 
-A full sync takes a little over a minute. It stays well under the AnimeThemes rate limit of 90 requests per minute, and a failed sync keeps the current catalog and retries 15 minutes later.
+A full sync takes about a minute and a half. It is paced to stay under the AnimeThemes rate limit of 90 requests per minute, and a failed sync keeps the current catalog and retries 15 minutes later.
 
 ## Development
 
