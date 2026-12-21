@@ -40,7 +40,7 @@ jobs:
       - uses: ./.github/actions/openapi
         with:
           release: ${{ steps.version.outputs.release }}
-          server: http://localhost:8000
+          server: https://anusic-api.ouss.es
 
       - uses: actions/configure-pages@v6
 
