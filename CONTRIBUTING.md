@@ -20,7 +20,7 @@ We have a [Code of Conduct](CODE_OF_CONDUCT.md) that we expect all contributors 
 
 ## Development Environment
 
-1. Install [Go](https://go.dev/dl/) 1.27.4 or later. That is the only requirement.
+1. Install [Go](https://go.dev/dl/) 1.27.5 or later. That is the only requirement.
 
    If you would rather not install Go, use the [dev container](.devcontainer/devcontainer.json) instead. Open the repository in VS Code with the [Dev Containers](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-containers) extension and run **Dev Containers: Reopen in Container**, using Podman or Docker. With Podman, first set `"dev.containers.dockerPath": "podman"` in your VS Code user settings. You can also open the repository in [GitHub Codespaces](https://github.com/features/codespaces), without installing anything.
 

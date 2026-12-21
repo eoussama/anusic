@@ -182,7 +182,7 @@ A full sync takes about a minute and a half. It is paced to stay under the Anime
 
 ## Development
 
-All you need is [Go](https://go.dev/dl/) 1.27.4 or later. Any Go from 1.21 on downloads that version by itself. The project has no other dependencies, so the commands below work on any OS, from the repository root.
+All you need is [Go](https://go.dev/dl/) 1.27.5 or later. Any Go from 1.21 on downloads that version by itself. The project has no other dependencies, so the commands below work on any OS, from the repository root.
 
 Start the API on http://localhost:8000:
 
